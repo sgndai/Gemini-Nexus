@@ -49,6 +49,18 @@ export function saveLanguageToStorage(lang) {
     post('SAVE_LANGUAGE', lang);
 }
 
+export function saveCodeBlockPreferencesToStorage(preferences) {
+    post('SAVE_CODE_BLOCK_PREFERENCES', preferences || {});
+}
+
+export function saveComposerToolLayoutToStorage(layout) {
+    post('SAVE_COMPOSER_TOOL_LAYOUT', layout || {});
+}
+
+export function saveSystemPromptPresetsToStorage(presets) {
+    post('SAVE_SYSTEM_PROMPT_PRESETS', Array.isArray(presets) ? presets : []);
+}
+
 export function requestTextSelectionFromStorage() {
     post('GET_TEXT_SELECTION');
 }
@@ -127,6 +139,10 @@ export function requestContextSettingsFromStorage() {
 
 export function saveContextSettingsToStorage(settings) {
     post('SAVE_CONTEXT_SETTINGS', settings);
+}
+
+export function savePageContextSelectionPreferencesToStorage(preferences) {
+    post('SAVE_PAGE_CONTEXT_SELECTION_PREFERENCES', preferences || {});
 }
 
 export function requestConnectionSettingsFromStorage() {

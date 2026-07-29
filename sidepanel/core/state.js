@@ -1,4 +1,5 @@
 import { CONNECTION_STORAGE_KEYS } from '../../shared/settings/connection.js';
+import { PAGE_CONTEXT_SELECTION_PREFERENCES_STORAGE_KEY } from '../../shared/settings/page_context.js';
 import {
     createInitialRestoreMessages,
     createLocalStorageRestoreMessages,
@@ -126,6 +127,11 @@ export class StateManager {
                 ...CONNECTION_STORAGE_KEYS,
                 'geminiContextMode',
                 'geminiContextRecentTurns',
+                PAGE_CONTEXT_SELECTION_PREFERENCES_STORAGE_KEY,
+                'geminiHtmlCodeBlockView',
+                'geminiCodeBlockWrapEnabled',
+                'geminiComposerToolLayout',
+                'geminiSystemPromptPresets',
             ],
             (result) => {
                 const errorMessage = getRuntimeLastErrorMessage();

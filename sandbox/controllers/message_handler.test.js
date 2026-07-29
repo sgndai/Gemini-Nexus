@@ -111,6 +111,8 @@ describe('MessageHandler.handleGeminiReply', () => {
                 isError: false,
                 errorKind: undefined,
                 retryable: undefined,
+                autoScroll: false,
+                liveArtifactsEnabled: false,
             }
         );
     });

@@ -129,6 +129,37 @@ describe('SettingsController', () => {
         expect(document.querySelector('.custom-selection-tool-name').value).toBe('Formal');
     });
 
+    it('shows log download progress and completion feedback', async () => {
+        vi.useFakeTimers();
+        try {
+            const { sendToBackground } = await import('../../../shared/messaging/index.js');
+            const controller = new SettingsController();
+
+            controller.downloadLogs();
+
+            expect(sendToBackground).toHaveBeenCalledWith({ action: 'GET_LOGS' });
+            expect(document.getElementById('download-logs').disabled).toBe(true);
+            expect(document.getElementById('download-logs-status').hidden).toBe(false);
+
+            const requestId = controller.logDownloadRequestId;
+            window.dispatchEvent(
+                new MessageEvent('message', {
+                    data: {
+                        action: 'LOG_DOWNLOAD_RESULT',
+                        payload: { ok: true, filename: 'logs.txt', requestId },
+                    },
+                })
+            );
+
+            expect(document.getElementById('download-logs').disabled).toBe(false);
+            expect(document.getElementById('download-logs-status').textContent).toContain(
+                'logs.txt'
+            );
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('restores default shortcuts when stored shortcut settings are cleared', () => {
         const controller = new SettingsController();
 

@@ -26,6 +26,7 @@ class KeepAliveManager {
         // clears both in-memory AuthManager state and storage. Without it we
         // fall back to storage-only cleanup for standalone tests.
         this.onSessionExpired = null;
+        this.activeStreamHeartbeats = 0;
     }
 
     setSessionExpiredHandler(handler) {
@@ -64,17 +65,22 @@ class KeepAliveManager {
     // tokens for >30s. Must be balanced by endStreamHeartbeat() when the stream
     // resolves or aborts, otherwise the alarm keeps firing indefinitely.
     beginStreamHeartbeat() {
+        this.activeStreamHeartbeats += 1;
+        if (this.activeStreamHeartbeats > 1) return;
         try {
             chrome.alarms.create(STREAM_HEARTBEAT_ALARM, {
                 periodInMinutes: STREAM_HEARTBEAT_PERIOD_MIN,
             });
         } catch (error) {
+            this.activeStreamHeartbeats = Math.max(0, this.activeStreamHeartbeats - 1);
             // 静默降级:心跳失败时不影响主流程,SW 仍可能因 token 流存活
             debugLog('[Gemini Nexus] Keep-Alive: failed to arm stream heartbeat', error);
         }
     }
 
     endStreamHeartbeat() {
+        this.activeStreamHeartbeats = Math.max(0, this.activeStreamHeartbeats - 1);
+        if (this.activeStreamHeartbeats > 0) return;
         try {
             chrome.alarms.clear(STREAM_HEARTBEAT_ALARM);
         } catch {

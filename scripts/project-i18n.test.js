@@ -16,6 +16,14 @@ function isSandboxI18nSourceFile(sourcePath) {
 }
 
 describe('project i18n', () => {
+    it('detects local format helper translation keys', () => {
+        const keys = collectI18nKeysFromSource(
+            'format(\'attachmentIgnoredImages\', { count: 2 }); format("attachmentSkippedPdfs")'
+        );
+
+        expect([...keys].sort()).toEqual(['attachmentIgnoredImages', 'attachmentSkippedPdfs']);
+    });
+
     it('keeps i18n dictionaries free of untranslated orphan keys', async () => {
         const runtimeFiles = (await collectProjectSourceFiles()).filter(isSandboxI18nSourceFile);
         const i18n = await readProjectFile('sandbox/core/translations.js');

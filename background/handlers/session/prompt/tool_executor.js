@@ -329,6 +329,9 @@ export class ToolExecutor {
         chrome.runtime
             .sendMessage({
                 action: 'TOOL_CALL_STATUS_MESSAGE',
+                source: request.source || 'sidepanel',
+                tabId: request.sidePanelTabId ?? request.tabId ?? null,
+                requestId: request.requestId || null,
                 sessionId: request.sessionId,
                 ...status,
             })

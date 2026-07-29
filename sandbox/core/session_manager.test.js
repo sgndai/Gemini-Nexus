@@ -163,6 +163,13 @@ describe('SessionManager draft and persistence state', () => {
         });
     });
 
+    it('stores the provider and model route on a new session', () => {
+        const manager = new SessionManager();
+        const session = manager.createSession({ provider: 'openrouter', model: 'model/x' });
+
+        expect(session.route).toEqual({ provider: 'openrouter', model: 'model/x' });
+    });
+
     it('creates, renames, toggles, and deletes chat groups', () => {
         const manager = new SessionManager();
         manager.setSessions([

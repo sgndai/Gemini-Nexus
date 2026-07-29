@@ -9,19 +9,45 @@ export class LogManager {
         this.sinks = Array.isArray(sinks) ? sinks : [];
         this._inAdd = false;
         this._saveTimer = null;
-        this.init();
+        this._readyPromise = this.init();
     }
 
     async init() {
         try {
             const result = await chrome.storage.local.get(this.STORAGE_KEY);
-            if (result[this.STORAGE_KEY]) {
-                this.logs = result[this.STORAGE_KEY];
+            if (Array.isArray(result[this.STORAGE_KEY])) {
+                const restored = result[this.STORAGE_KEY];
+                this.logs = [...restored, ...this.logs].slice(-this.MAX_LOGS);
             }
             // Avoid adding 'initialized' log here to prevent noise on every wake-up if not needed
         } catch (error) {
             console.error('Failed to load logs', error);
         }
+    }
+
+    async ready() {
+        await this._readyPromise;
+    }
+
+    async getExportSnapshot() {
+        await this.ready();
+        let version = null;
+        try {
+            version = chrome.runtime?.getManifest?.().version || null;
+        } catch {
+            version = null;
+        }
+        return {
+            logs: this.getLogs(),
+            diagnostics: {
+                exportedAt: new Date().toISOString(),
+                extensionVersion: version,
+                logCount: this.logs.length,
+                maxLogs: this.MAX_LOGS,
+                userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
+                platform: typeof navigator !== 'undefined' ? navigator.platform : null,
+            },
+        };
     }
 
     add(entry) {

@@ -7,6 +7,19 @@ import {
     buildSettingsExportPayload,
 } from '../../shared/data_management/index.js';
 import { CUSTOM_SELECTION_TOOLS_STORAGE_KEY } from '../../shared/settings/selection_tools.js';
+import {
+    CODE_BLOCK_WRAP_STORAGE_KEY,
+    HTML_CODE_BLOCK_VIEW_STORAGE_KEY,
+    normalizeCodeBlockPreferences,
+} from '../../shared/settings/code_blocks.js';
+import {
+    COMPOSER_TOOL_LAYOUT_STORAGE_KEY,
+    normalizeComposerToolLayout,
+} from '../../shared/settings/composer_tools.js';
+import {
+    SYSTEM_PROMPT_PRESETS_STORAGE_KEY,
+    normalizeSystemPromptPresets,
+} from '../../shared/settings/system_prompt_presets.js';
 import { normalizeWebThinkingLevel } from '../../shared/models/web_thinking.js';
 import { publishHostContext } from './host_context.js';
 import {
@@ -42,8 +55,27 @@ const WINDOW_MESSAGE_HANDLERS = {
     DOWNLOAD_IMAGE(payload) {
         downloadFile(payload.url, payload.filename);
     },
-    DOWNLOAD_LOGS(payload) {
-        downloadText(payload.text, payload.filename || 'gemini-nexus-logs.txt');
+    DOWNLOAD_LOGS(payload, bridge) {
+        const requestId = payload?.requestId || null;
+        try {
+            const filename = downloadText(
+                payload?.text || '',
+                payload?.filename || 'gemini-nexus-logs.txt'
+            );
+            bridge.frame.postMessage({
+                action: 'LOG_DOWNLOAD_RESULT',
+                payload: { ok: true, filename, requestId },
+            });
+        } catch (error) {
+            bridge.frame.postMessage({
+                action: 'LOG_DOWNLOAD_RESULT',
+                payload: {
+                    ok: false,
+                    error: error?.message || String(error),
+                    requestId,
+                },
+            });
+        }
     },
     DOWNLOAD_TEXT(payload) {
         downloadText(
@@ -115,6 +147,19 @@ const WINDOW_MESSAGE_HANDLERS = {
     SAVE_LANGUAGE(payload, bridge) {
         bridge.state.save('geminiLanguage', payload);
     },
+    SAVE_CODE_BLOCK_PREFERENCES(payload, bridge) {
+        const preferences = normalizeCodeBlockPreferences(payload);
+        bridge.state.saveMany({
+            [HTML_CODE_BLOCK_VIEW_STORAGE_KEY]: preferences.htmlView,
+            [CODE_BLOCK_WRAP_STORAGE_KEY]: preferences.wrapEnabled,
+        });
+    },
+    SAVE_COMPOSER_TOOL_LAYOUT(payload, bridge) {
+        bridge.state.save(COMPOSER_TOOL_LAYOUT_STORAGE_KEY, normalizeComposerToolLayout(payload));
+    },
+    SAVE_SYSTEM_PROMPT_PRESETS(payload, bridge) {
+        bridge.state.save(SYSTEM_PROMPT_PRESETS_STORAGE_KEY, normalizeSystemPromptPresets(payload));
+    },
     SAVE_TEXT_SELECTION(payload, bridge) {
         bridge.state.save('geminiTextSelectionEnabled', payload);
     },
@@ -153,6 +198,9 @@ const WINDOW_MESSAGE_HANDLERS = {
     },
     SAVE_CONTEXT_SETTINGS(payload, bridge) {
         bridge.saveContextSettings(payload);
+    },
+    SAVE_PAGE_CONTEXT_SELECTION_PREFERENCES(payload, bridge) {
+        bridge.savePageContextSelectionPreferences(payload);
     },
     SAVE_CONNECTION_SETTINGS(payload, bridge) {
         bridge.saveConnectionSettings(payload);

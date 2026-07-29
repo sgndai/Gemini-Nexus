@@ -2,8 +2,10 @@ import { t } from '../core/i18n.js';
 import * as collapsedRecent from './sidebar_collapsed_recent.js';
 import { categorizeSessionsByDate, partitionSessionsByGroup } from './sidebar_grouping.js';
 import * as sidebarMenus from './sidebar_menus.js';
+import * as sidebarInteractions from './sidebar_interactions.js';
 import * as sidebarRendering from './sidebar_rendering.js';
 import * as titleEdit from './sidebar_title_edit.js';
+import * as sidebarOutline from './sidebar_outline.js';
 import {
     requestSidebarExpandedFromStorage,
     saveSidebarExpandedToStorage,
@@ -30,6 +32,10 @@ export class SidebarController {
         this.toggleBtn = elements.historyToggleBtn;
         this.closeBtn = elements.closeSidebarBtn;
         this.brandToggleBtn = document.getElementById('sidebar-brand-toggle');
+        this.historyTabBtn = document.getElementById('sidebar-history-tab');
+        this.outlineTabBtn = document.getElementById('sidebar-outline-tab');
+        this.conversationOutline = document.getElementById('conversation-outline');
+        this.chatHistory = elements.historyDiv || document.getElementById('chat-history');
 
         this.searchContainer = document.querySelector('.search-container');
         this.searchInput = document.getElementById('history-search');
@@ -61,6 +67,12 @@ export class SidebarController {
         this.collapsedRecentPinned = false;
         this.collapsedRecentCloseTimer = null;
         this.restoredSidebarExpanded = readInitialSidebarExpandedFromUrl();
+        this.activeSidebarView = 'history';
+        this.currentOutlineSession = null;
+        this.currentOutlineRenderState = {};
+        this.outlineTurns = [];
+        this.activeOutlineMessageIndex = null;
+        this.outlineScrollFrame = null;
 
         this.portalCollapsedRecentPopover();
         this.initListeners();
@@ -142,6 +154,22 @@ export class SidebarController {
                 this.scheduleCollapsedRecentClose()
             );
         }
+        if (this.historyTabBtn) {
+            this.historyTabBtn.addEventListener('click', () => this.setSidebarView('history'));
+        }
+        if (this.outlineTabBtn) {
+            this.outlineTabBtn.addEventListener('click', () => this.setSidebarView('outline'));
+        }
+        if (this.conversationOutline) {
+            this.conversationOutline.addEventListener('click', (clickEvent) =>
+                this.handleConversationOutlineClick(clickEvent)
+            );
+        }
+        if (this.chatHistory) {
+            this.chatHistory.addEventListener('scroll', () => this.scheduleActiveOutlineSync(), {
+                passive: true,
+            });
+        }
         if (this.searchClearBtn) {
             this.searchClearBtn.addEventListener('click', () => this.clearSearch());
         }
@@ -166,68 +194,56 @@ export class SidebarController {
         );
         window.addEventListener('resize', () => this.positionCollapsedRecentPopover());
         window.addEventListener('scroll', () => this.positionCollapsedRecentPopover(), true);
+        document.addEventListener('gemini-language-changed', () =>
+            this.renderConversationOutline(
+                this.currentOutlineSession,
+                this.currentOutlineRenderState
+            )
+        );
     }
 
     _isWideLayout() {
         return document.body.classList.contains('layout-wide');
     }
 
+    setSidebarView(view) {
+        return sidebarOutline.setSidebarView(this, view);
+    }
+
+    renderConversationOutline(session, renderState = {}) {
+        return sidebarOutline.renderConversationOutline(this, session, renderState);
+    }
+
+    handleConversationOutlineClick(clickEvent) {
+        return sidebarOutline.handleConversationOutlineClick(this, clickEvent);
+    }
+
+    scheduleActiveOutlineSync() {
+        return sidebarOutline.scheduleActiveOutlineSync(this);
+    }
+
+    syncActiveConversationTurn() {
+        return sidebarOutline.syncActiveConversationTurn(this);
+    }
+
+    setActiveConversationTurn(messageIndex) {
+        return sidebarOutline.setActiveConversationTurn(this, messageIndex);
+    }
+
     handleExpandedEmptySpaceClick(clickEvent) {
-        const target = clickEvent.target;
-        const clickedHistoryShell = target === clickEvent.currentTarget;
-        const clickedHistoryListBlank = target === this.listEl;
-
-        if (!clickedHistoryShell && !clickedHistoryListBlank) return;
-
-        this.toggle();
+        return sidebarInteractions.handleExpandedEmptySpaceClick(this, clickEvent);
     }
 
     handleCollapsedRailEmptySpaceClick(clickEvent) {
-        const target = clickEvent.target;
-        const clickedRailShell = target === clickEvent.currentTarget;
-        const clickedRailBlankChild =
-            target instanceof Element &&
-            Boolean(target.closest('.collapsed-sidebar-spacer, .collapsed-sidebar-separator'));
-
-        if (!clickedRailShell && !clickedRailBlankChild) return;
-
-        this.toggle();
+        return sidebarInteractions.handleCollapsedRailEmptySpaceClick(this, clickEvent);
     }
 
     handleDocumentClick(clickEvent) {
-        const target = clickEvent.target;
-
-        if (
-            this.activeMenuId &&
-            target instanceof Node &&
-            !target.closest?.('.history-item-menu') &&
-            !target.closest?.('.history-menu-trigger')
-        ) {
-            this.closeItemMenu();
-        }
-
-        if (
-            this.isCollapsedRecentOpen &&
-            target instanceof Node &&
-            !this.collapsedRecentPopover?.contains(target) &&
-            !this.collapsedRecentBtn?.contains(target)
-        ) {
-            this.closeCollapsedRecentPopover();
-        }
+        return sidebarInteractions.handleDocumentClick(this, clickEvent);
     }
 
     handleDocumentKeydown(keyboardEvent) {
-        if (keyboardEvent.key !== 'Escape') return;
-
-        const hadMenu = Boolean(this.activeMenuId);
-        const hadRecent = this.isCollapsedRecentOpen === true;
-        this.closeItemMenu();
-        this.closeCollapsedRecentPopover();
-        if (hadMenu || hadRecent) {
-            // Prefer dismissing chrome over canceling an in-flight generation.
-            keyboardEvent.preventDefault();
-            keyboardEvent.stopPropagation();
-        }
+        return sidebarInteractions.handleDocumentKeydown(this, keyboardEvent);
     }
 
     _setMobileSidebarState(isOpen) {

@@ -41,6 +41,7 @@ function createSessionFlowHarness() {
         clearChatHistory: vi.fn(),
         historyDiv: document.createElement('div'),
         renderHistoryList: vi.fn(),
+        renderConversationOutline: vi.fn(),
         resetInput: vi.fn(),
         scrollToBottom: vi.fn(),
         updateStatus: vi.fn(),
@@ -49,7 +50,12 @@ function createSessionFlowHarness() {
         boundSessionId: null,
         generatingSessionId: null,
         isGenerating: false,
+        getSelectedProvider: vi.fn(() => 'official'),
         getSelectedModel: vi.fn(() => 'gemini-test'),
+        getDefaultChatRoute: vi.fn(() => ({ provider: 'official', model: 'gemini-test' })),
+        normalizeChatRoute: vi.fn((route) => (route?.provider && route?.model ? route : null)),
+        syncChatRouteUi: vi.fn(),
+        syncSystemPromptPresetUi: vi.fn(),
         messageHandler: {
             resetStream: vi.fn(),
             restoreStreamForSession: vi.fn(),
@@ -103,6 +109,10 @@ describe('SessionFlowController', () => {
             }),
             { isGenerating: false, generatingSessionId: null }
         );
+        expect(ui.renderConversationOutline).toHaveBeenCalledWith(null, {
+            isGenerating: false,
+            generatingSessionId: null,
+        });
     });
 
     it('switches to a persisted session, renders messages, and saves the tab binding', () => {
@@ -147,10 +157,27 @@ describe('SessionFlowController', () => {
         expect(sendToBackground).toHaveBeenCalledWith({
             action: 'SET_CONTEXT',
             context: ['conversation', 'response', 'choice'],
+            provider: 'official',
             model: 'gemini-test',
         });
         expect(ui.scrollToBottom).toHaveBeenCalled();
         expect(ui.resetInput).toHaveBeenCalled();
+    });
+
+    it('restores the provider and model route stored on the session', () => {
+        const { app, controller, sessionManager } = createSessionFlowHarness();
+        sessionManager.setSessions([
+            realSession({
+                route: { provider: 'openrouter', model: 'anthropic/claude' },
+            }),
+        ]);
+
+        controller.switchToSession('session-1');
+
+        expect(app.syncChatRouteUi).toHaveBeenCalledWith({
+            provider: 'openrouter',
+            model: 'anthropic/claude',
+        });
     });
 
     it('does not RESET_CONTEXT when re-selecting the already-current session', () => {

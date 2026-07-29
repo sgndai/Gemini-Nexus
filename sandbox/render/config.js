@@ -1,6 +1,7 @@
 import { t } from '../core/i18n.js';
 import { TemplateIcons } from '../ui/templates/icons.js';
 import { escapeHtml } from '../../shared/utils/escape.js';
+import { getRuntimeCodeBlockPreferences } from '../../shared/settings/code_blocks.js';
 
 export function configureMarkdown() {
     if (typeof marked === 'undefined') return;
@@ -60,15 +61,34 @@ export function configureMarkdown() {
 
         const copyLabel = t('copy');
         const copyCodeLabel = t('copyCode');
+        const preferences = getRuntimeCodeBlockPreferences();
+        const isHtmlCode = codeLang === 'html' || codeLang === 'htm';
+        const viewLabel =
+            preferences.htmlView === 'render' ? t('showCodeSource') : t('renderCodeBlock');
+        const wrapLabel = preferences.wrapEnabled ? t('disableCodeWrap') : t('enableCodeWrap');
+        const wrapperClasses = [
+            'code-block-wrapper',
+            preferences.wrapEnabled ? 'code-wrap-enabled' : '',
+        ]
+            .filter(Boolean)
+            .join(' ');
 
         return `
-<div class="code-block-wrapper" data-code-lang="${escapeHtml(displayLang)}">
+<div class="${wrapperClasses}" data-code-lang="${escapeHtml(displayLang)}">
     <div class="code-header">
         <span class="code-lang">${escapeHtml(displayLang)}</span>
-        <button class="copy-code-btn" aria-label="${copyCodeLabel}">
-            ${TemplateIcons.COPY}
-            <span>${copyLabel}</span>
-        </button>
+        <div class="code-header-actions">
+            ${
+                isHtmlCode
+                    ? `<button type="button" class="code-header-btn code-view-toggle-btn" data-code-view="${preferences.htmlView}" aria-pressed="${preferences.htmlView === 'render'}" aria-label="${escapeHtml(viewLabel)}" title="${escapeHtml(viewLabel)}">${escapeHtml(viewLabel)}</button>`
+                    : ''
+            }
+            <button type="button" class="code-header-btn code-wrap-toggle-btn" aria-pressed="${preferences.wrapEnabled}" aria-label="${escapeHtml(wrapLabel)}" title="${escapeHtml(wrapLabel)}">${escapeHtml(wrapLabel)}</button>
+            <button type="button" class="copy-code-btn" aria-label="${copyCodeLabel}">
+                ${TemplateIcons.COPY}
+                <span>${copyLabel}</span>
+            </button>
+        </div>
     </div>
     <pre><code class="hljs language-${codeLangClass}">${highlighted}</code></pre>
 </div>`;

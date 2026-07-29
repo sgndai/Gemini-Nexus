@@ -1,6 +1,13 @@
 import { CONNECTION_STORAGE_KEYS } from '../settings/connection.js';
 import { DEDICATED_API_SECRET_STORAGE_KEYS } from '../settings/dedicated_providers.js';
 import { CUSTOM_SELECTION_TOOLS_STORAGE_KEY } from '../settings/selection_tools.js';
+import {
+    CODE_BLOCK_WRAP_STORAGE_KEY,
+    HTML_CODE_BLOCK_VIEW_STORAGE_KEY,
+} from '../settings/code_blocks.js';
+import { COMPOSER_TOOL_LAYOUT_STORAGE_KEY } from '../settings/composer_tools.js';
+import { SYSTEM_PROMPT_PRESETS_STORAGE_KEY } from '../settings/system_prompt_presets.js';
+import { PAGE_CONTEXT_SELECTION_PREFERENCES_STORAGE_KEY } from '../settings/page_context.js';
 
 export const HISTORY_EXPORT_TYPE = 'GeminiNexus-History';
 export const SETTINGS_EXPORT_TYPE = 'GeminiNexus-Settings';
@@ -22,6 +29,11 @@ export const SETTINGS_STORAGE_KEYS = [
     'geminiAccountIndices',
     'geminiContextMode',
     'geminiContextRecentTurns',
+    PAGE_CONTEXT_SELECTION_PREFERENCES_STORAGE_KEY,
+    HTML_CODE_BLOCK_VIEW_STORAGE_KEY,
+    CODE_BLOCK_WRAP_STORAGE_KEY,
+    COMPOSER_TOOL_LAYOUT_STORAGE_KEY,
+    SYSTEM_PROMPT_PRESETS_STORAGE_KEY,
     'geminiSidebarExpanded',
     'geminiToolbarProvider',
     'geminiToolbarModel',

@@ -25,8 +25,10 @@ const ADAPTIVE_THINKING_MODEL_PATTERNS = Object.freeze([
     /^claude-opus-4-(?:[7-9]|\d{2,})(?:-|$)/i,
 ]);
 
-function buildUserContent(text, attachments) {
-    const normalized = normalizeUserAttachments(attachments);
+function buildUserContent(text, attachments, capabilities = null) {
+    const normalized = capabilities
+        ? getMessageAttachments({ role: 'user', attachments }, capabilities)
+        : normalizeUserAttachments(attachments);
     const content = [];
 
     normalized
@@ -50,18 +52,18 @@ function buildUserContent(text, attachments) {
     return content.length > 0 ? content : [{ type: 'text', text: '' }];
 }
 
-function buildMessages(prompt, history, files) {
+export function buildAnthropicMessages(prompt, history, files, capabilities = null) {
     const messages = [];
 
     if (Array.isArray(history)) {
         history.forEach((historyMessage) => {
             const role = historyMessage.role === 'ai' ? 'assistant' : 'user';
-            const attachments = getMessageAttachments(historyMessage);
+            const attachments = getMessageAttachments(historyMessage, capabilities);
             messages.push({
                 role,
                 content:
                     role === 'user'
-                        ? buildUserContent(historyMessage.text, attachments)
+                        ? buildUserContent(historyMessage.text, attachments, capabilities)
                         : [{ type: 'text', text: historyMessage.text || '' }],
             });
         });
@@ -69,7 +71,7 @@ function buildMessages(prompt, history, files) {
 
     messages.push({
         role: 'user',
-        content: buildUserContent(prompt, files),
+        content: buildUserContent(prompt, files, capabilities),
     });
 
     return messages;
@@ -94,6 +96,46 @@ function getThinkingConfig(thinkingLevel, model) {
             type: 'enabled',
             budget_tokens: budgetTokens,
         },
+    };
+}
+
+export function buildAnthropicRequest(prompt, systemInstruction, history, config, files) {
+    const baseUrl = normalizeBaseUrl(config?.baseUrl);
+    const apiKey = config?.apiKey || '';
+    const model = config?.model || '';
+
+    if (!baseUrl) throw new Error('Base URL is missing.');
+    if (!apiKey) throw new Error('API Key is missing.');
+    if (!model) throw new Error('Model ID is missing.');
+
+    assertCurrentAttachmentsSupported(files);
+
+    const payload = {
+        model,
+        messages: buildAnthropicMessages(prompt, history, files, config?.attachmentCapabilities),
+        max_tokens: config?.maxTokens || DEFAULT_MAX_TOKENS,
+        stream: true,
+    };
+    if (systemInstruction) payload.system = systemInstruction;
+
+    const thinkingConfig = getThinkingConfig(config?.thinkingLevel, model);
+    if (thinkingConfig) {
+        payload.thinking = thinkingConfig.thinking;
+        if (thinkingConfig.outputConfig) payload.output_config = thinkingConfig.outputConfig;
+    }
+
+    return {
+        provider: 'anthropic',
+        transport: 'anthropic-messages',
+        model,
+        method: 'POST',
+        url: `${baseUrl}/messages`,
+        headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': apiKey,
+            'anthropic-version': config?.anthropicVersion || '2023-06-01',
+        },
+        payload,
     };
 }
 
@@ -131,46 +173,13 @@ export async function sendAnthropicMessage(
     signal,
     onUpdate
 ) {
-    const baseUrl = normalizeBaseUrl(config?.baseUrl);
-    const apiKey = config?.apiKey || '';
-    const model = config?.model || '';
+    const request = buildAnthropicRequest(prompt, systemInstruction, history, config, files);
+    debugLog(`[Anthropic API] Requesting ${request.model} at ${request.url}...`);
 
-    if (!baseUrl) throw new Error('Base URL is missing.');
-    if (!apiKey) throw new Error('API Key is missing.');
-    if (!model) throw new Error('Model ID is missing.');
-
-    assertCurrentAttachmentsSupported(files);
-
-    const payload = {
-        model,
-        messages: buildMessages(prompt, history, files),
-        max_tokens: config?.maxTokens || DEFAULT_MAX_TOKENS,
-        stream: true,
-    };
-
-    if (systemInstruction) {
-        payload.system = systemInstruction;
-    }
-
-    const thinkingConfig = getThinkingConfig(config?.thinkingLevel, model);
-    if (thinkingConfig) {
-        payload.thinking = thinkingConfig.thinking;
-        if (thinkingConfig.outputConfig) {
-            payload.output_config = thinkingConfig.outputConfig;
-        }
-    }
-
-    const url = `${baseUrl}/messages`;
-    debugLog(`[Anthropic API] Requesting ${model} at ${url}...`);
-
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': apiKey,
-            'anthropic-version': config?.anthropicVersion || '2023-06-01',
-        },
-        body: JSON.stringify(payload),
+    const response = await fetch(request.url, {
+        method: request.method,
+        headers: request.headers,
+        body: JSON.stringify(request.payload),
         signal,
     });
 

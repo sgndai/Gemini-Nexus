@@ -29,8 +29,10 @@ function buildOpenAIContent(text, images) {
     return content;
 }
 
-function buildOpenAIUserContent(text, attachments) {
-    const normalizedAttachments = normalizeUserAttachments(attachments);
+function buildOpenAIUserContent(text, attachments, capabilities = null) {
+    const normalizedAttachments = capabilities
+        ? getMessageAttachments({ role: 'user', attachments }, capabilities)
+        : normalizeUserAttachments(attachments);
     return buildOpenAIContent(
         textWithUnsupportedFileNotice(text, normalizedAttachments),
         getImageAttachmentDataUrls(normalizedAttachments)
@@ -58,15 +60,17 @@ function buildResponsesContent(text, images) {
     return content;
 }
 
-function buildResponsesUserContent(text, attachments) {
-    const normalizedAttachments = normalizeUserAttachments(attachments);
+function buildResponsesUserContent(text, attachments, capabilities = null) {
+    const normalizedAttachments = capabilities
+        ? getMessageAttachments({ role: 'user', attachments }, capabilities)
+        : normalizeUserAttachments(attachments);
     return buildResponsesContent(
         textWithUnsupportedFileNotice(text, normalizedAttachments),
         getImageAttachmentDataUrls(normalizedAttachments)
     );
 }
 
-export function buildChatMessages(prompt, systemInstruction, history, files) {
+export function buildChatMessages(prompt, systemInstruction, history, files, capabilities = null) {
     const messages = [];
 
     if (systemInstruction) {
@@ -75,12 +79,12 @@ export function buildChatMessages(prompt, systemInstruction, history, files) {
 
     if (Array.isArray(history)) {
         history.forEach((historyMessage) => {
-            const attachments = getMessageAttachments(historyMessage);
+            const attachments = getMessageAttachments(historyMessage, capabilities);
             messages.push({
                 role: historyMessage.role === 'ai' ? 'assistant' : 'user',
                 content:
                     historyMessage.role === 'user'
-                        ? buildOpenAIUserContent(historyMessage.text, attachments)
+                        ? buildOpenAIUserContent(historyMessage.text, attachments, capabilities)
                         : buildOpenAIContent(historyMessage.text, []),
             });
         });
@@ -88,31 +92,35 @@ export function buildChatMessages(prompt, systemInstruction, history, files) {
 
     messages.push({
         role: 'user',
-        content: buildOpenAIUserContent(prompt, files),
+        content: buildOpenAIUserContent(prompt, files, capabilities),
     });
 
     return messages;
 }
 
-export function hasImageAttachmentsInRequest(history, files) {
-    if (getImageAttachmentDataUrls(files).length > 0) return true;
+export function hasImageAttachmentsInRequest(history, files, capabilities = null) {
+    const currentFiles = capabilities
+        ? getMessageAttachments({ role: 'user', attachments: files }, capabilities)
+        : files;
+    if (getImageAttachmentDataUrls(currentFiles).length > 0) return true;
     return (Array.isArray(history) ? history : []).some(
         (historyMessage) =>
-            getImageAttachmentDataUrls(getMessageAttachments(historyMessage)).length > 0
+            getImageAttachmentDataUrls(getMessageAttachments(historyMessage, capabilities)).length >
+            0
     );
 }
 
-export function buildResponsesInput(prompt, history, files) {
+export function buildResponsesInput(prompt, history, files, capabilities = null) {
     const input = [];
 
     if (Array.isArray(history)) {
         history.forEach((historyMessage) => {
-            const attachments = getMessageAttachments(historyMessage);
+            const attachments = getMessageAttachments(historyMessage, capabilities);
             input.push({
                 role: historyMessage.role === 'ai' ? 'assistant' : 'user',
                 content:
                     historyMessage.role === 'user'
-                        ? buildResponsesUserContent(historyMessage.text, attachments)
+                        ? buildResponsesUserContent(historyMessage.text, attachments, capabilities)
                         : buildResponsesContent(historyMessage.text, []),
             });
         });
@@ -120,7 +128,7 @@ export function buildResponsesInput(prompt, history, files) {
 
     input.push({
         role: 'user',
-        content: buildResponsesUserContent(prompt, files),
+        content: buildResponsesUserContent(prompt, files, capabilities),
     });
 
     return input;

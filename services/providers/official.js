@@ -214,6 +214,79 @@ export function extractOfficialResponseData(candidate) {
     };
 }
 
+export function buildOfficialRequest(
+    prompt,
+    systemInstruction,
+    history,
+    config,
+    thinkingLevel,
+    files,
+    enableWebSearch
+) {
+    let { baseUrl, apiKey, model: modelName, configuredModels } = config || {};
+    if (!apiKey) throw new Error('API Key is missing.');
+    if (!baseUrl) baseUrl = DEFAULT_OFFICIAL_BASE_URL;
+
+    let targetModel = modelName;
+    if (!targetModel) {
+        const configured = (configuredModels || '')
+            .split(',')
+            .map((configuredModel) => configuredModel.trim())
+            .filter(Boolean);
+        targetModel = configured[0] || DEFAULT_OFFICIAL_MODEL;
+    }
+    targetModel = normalizeOfficialModel(targetModel);
+
+    const normalizedBaseUrl = normalizeBaseUrl(baseUrl);
+    const url = `${normalizedBaseUrl}/models/${targetModel}:streamGenerateContent?alt=sse&key=${apiKey}`;
+    const contents = [];
+
+    if (history && Array.isArray(history)) {
+        history.forEach((historyMessage) => {
+            const content = buildMessageContent(historyMessage, targetModel);
+            if (content.parts.length > 0) contents.push(content);
+        });
+    }
+
+    const configuredCurrentParts = cloneOfficialParts(config?.officialUserParts);
+    const currentParts = configuredCurrentParts.length > 0 ? configuredCurrentParts : [];
+    if (configuredCurrentParts.length === 0 && prompt) currentParts.push({ text: prompt });
+    if (configuredCurrentParts.length === 0 && files && files.length > 0) {
+        addAttachmentParts(currentParts, files);
+    }
+    if (currentParts.length > 0) contents.push({ role: 'user', parts: currentParts });
+
+    const payload = {
+        contents,
+        generationConfig: {
+            temperature: 1.0,
+        },
+    };
+    if (enableWebSearch) payload.tools = [{ google_search: {} }];
+    if (modelName === 'gemini-3-flash-thinking' || thinkingLevel) {
+        payload.generationConfig.thinkingConfig = {
+            includeThoughts: true,
+            thinkingLevel: normalizeThinkingLevelForModel(
+                targetModel,
+                thinkingLevel || DEFAULT_THINKING_LEVEL
+            ),
+        };
+    }
+    if (systemInstruction) {
+        payload.systemInstruction = { parts: [{ text: systemInstruction }] };
+    }
+
+    return {
+        provider: 'official',
+        transport: 'gemini-stream-generate-content',
+        model: targetModel,
+        method: 'POST',
+        url,
+        headers: { 'Content-Type': 'application/json' },
+        payload,
+    };
+}
+
 /**
  * Sends a message using the Official Google Gemini API.
  */
@@ -228,83 +301,21 @@ export async function sendOfficialMessage(
     signal,
     onUpdate
 ) {
-    let { baseUrl, apiKey, model: modelName, configuredModels } = config || {};
-    if (!apiKey) throw new Error('API Key is missing.');
-    if (!baseUrl) baseUrl = DEFAULT_OFFICIAL_BASE_URL;
+    const request = buildOfficialRequest(
+        prompt,
+        systemInstruction,
+        history,
+        config,
+        thinkingLevel,
+        files,
+        enableWebSearch
+    );
+    debugLog(`[Gemini Official API] Requesting ${request.model}...`);
 
-    let targetModel = modelName;
-
-    if (!targetModel) {
-        const configured = (configuredModels || '')
-            .split(',')
-            .map((configuredModel) => configuredModel.trim())
-            .filter(Boolean);
-        targetModel = configured[0] || DEFAULT_OFFICIAL_MODEL;
-    }
-
-    targetModel = normalizeOfficialModel(targetModel);
-
-    debugLog(`[Gemini Official API] Requesting ${targetModel} (Original: ${modelName})...`);
-
-    const normalizedBaseUrl = normalizeBaseUrl(baseUrl);
-    const url = `${normalizedBaseUrl}/models/${targetModel}:streamGenerateContent?alt=sse&key=${apiKey}`;
-
-    const contents = [];
-
-    if (history && Array.isArray(history)) {
-        history.forEach((historyMessage) => {
-            const content = buildMessageContent(historyMessage, targetModel);
-            if (content.parts.length > 0) {
-                contents.push(content);
-            }
-        });
-    }
-
-    const configuredCurrentParts = cloneOfficialParts(config?.officialUserParts);
-    const currentParts = configuredCurrentParts.length > 0 ? configuredCurrentParts : [];
-    if (configuredCurrentParts.length === 0 && prompt) currentParts.push({ text: prompt });
-
-    if (configuredCurrentParts.length === 0 && files && files.length > 0) {
-        addAttachmentParts(currentParts, files);
-    }
-
-    if (currentParts.length > 0) {
-        contents.push({ role: 'user', parts: currentParts });
-    }
-
-    const payload = {
-        contents: contents,
-        generationConfig: {
-            temperature: 1.0, // Official recommendation: Lock to 1.0 to prevent reasoning degradation
-        },
-    };
-
-    if (enableWebSearch) {
-        payload.tools = [{ google_search: {} }];
-    }
-
-    // Apply Thinking Config if requested or user has configured it level
-    // Specifically enable thinking for "Thinking" model variant
-    if (modelName === 'gemini-3-flash-thinking' || thinkingLevel) {
-        payload.generationConfig.thinkingConfig = {
-            includeThoughts: true, // Ensure thoughts are returned in response
-            thinkingLevel: normalizeThinkingLevelForModel(
-                targetModel,
-                thinkingLevel || DEFAULT_THINKING_LEVEL
-            ),
-        };
-    }
-
-    if (systemInstruction) {
-        payload.systemInstruction = {
-            parts: [{ text: systemInstruction }],
-        };
-    }
-
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+    const response = await fetch(request.url, {
+        method: request.method,
+        headers: request.headers,
+        body: JSON.stringify(request.payload),
         signal,
     });
 

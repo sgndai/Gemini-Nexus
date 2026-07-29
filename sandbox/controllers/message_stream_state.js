@@ -43,6 +43,9 @@ export class MessageStreamState {
         if (request.contextState !== undefined) {
             next.contextState = request.contextState || null;
         }
+        if (request.liveArtifactsEnabled !== undefined) {
+            next.liveArtifactsEnabled = request.liveArtifactsEnabled === true;
+        }
 
         this.states.set(sessionId, next);
         return next;
@@ -95,6 +98,8 @@ export function createStreamingBubble(handler, state = {}) {
         isStreaming: true,
         thoughtsStartedAt: state.thoughtsStartedAt,
         thoughtsElapsedSeconds: state.thoughtsElapsedSeconds,
+        liveArtifactsEnabled: state.liveArtifactsEnabled === true,
+        autoScroll: false,
     });
 
     bubble.update(state.text || '', state.thoughts || '', {
@@ -186,7 +191,8 @@ export function restoreStreamForSession(handler, sessionId, hasPersistedAiReply)
     if (state.contextState === 'compressing') {
         handler.contextCompressionNotice = appendContextCompressionNotice(
             handler.ui.historyDiv,
-            t('contextCompressing')
+            t('contextCompressing'),
+            { scroll: false }
         );
     }
     createStreamingBubble(handler, state);

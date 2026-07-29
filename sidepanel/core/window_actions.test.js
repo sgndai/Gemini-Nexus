@@ -39,6 +39,23 @@ describe('sidepanel window actions', () => {
         expect(downloadText).toHaveBeenCalledWith('{"ok":true}', 'chat.json', 'application/json');
     });
 
+    it('reports successful log downloads back to the sandbox', () => {
+        downloadText.mockReturnValue('logs.txt');
+        const bridge = { frame: { postMessage: vi.fn() } };
+
+        handleWindowMessageAction(
+            'DOWNLOAD_LOGS',
+            { text: 'diagnostics', filename: 'logs.txt', requestId: 'req-1' },
+            bridge
+        );
+
+        expect(downloadText).toHaveBeenCalledWith('diagnostics', 'logs.txt');
+        expect(bridge.frame.postMessage).toHaveBeenCalledWith({
+            action: 'LOG_DOWNLOAD_RESULT',
+            payload: { ok: true, filename: 'logs.txt', requestId: 'req-1' },
+        });
+    });
+
     it('exports settings data with API keys and sensitive MCP fields redacted', () => {
         chrome.storage.local.get.mockImplementation((keys, callback) =>
             callback({
@@ -173,5 +190,24 @@ describe('sidepanel window actions', () => {
         handleWindowMessageAction('SAVE_WEB_THINKING_LEVEL', 'MINIMAL', bridge);
 
         expect(bridge.state.save).toHaveBeenCalledWith('geminiWebThinkingLevel', 'minimal');
+    });
+
+    it('saves normalized code block preferences together', () => {
+        const bridge = {
+            state: {
+                saveMany: vi.fn(),
+            },
+        };
+
+        handleWindowMessageAction(
+            'SAVE_CODE_BLOCK_PREFERENCES',
+            { htmlView: 'render', wrapEnabled: true },
+            bridge
+        );
+
+        expect(bridge.state.saveMany).toHaveBeenCalledWith({
+            geminiHtmlCodeBlockView: 'render',
+            geminiCodeBlockWrapEnabled: true,
+        });
     });
 });

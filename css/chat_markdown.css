@@ -71,6 +71,40 @@
     font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
 }
 
+.code-header-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+    min-width: 0;
+}
+
+.code-header-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-tertiary);
+    cursor: pointer;
+    font-size: 11px;
+    line-height: 1.2;
+    padding: 4px 7px;
+    border-radius: 4px;
+    white-space: nowrap;
+    transition:
+        background-color 0.2s,
+        color 0.2s;
+}
+
+.code-header-btn:hover,
+.code-header-btn:focus-visible {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text-primary);
+}
+
+[data-theme='light'] .code-header-btn:hover,
+[data-theme='light'] .code-header-btn:focus-visible {
+    background: rgba(0, 0, 0, 0.05);
+}
+
 .copy-code-btn {
     background: transparent;
     border: none;
@@ -108,6 +142,33 @@
     border: none;
 }
 
+.code-block-wrapper pre code {
+    white-space: pre;
+}
+
+.code-block-wrapper.code-wrap-enabled pre {
+    overflow-x: hidden;
+}
+
+.code-block-wrapper.code-wrap-enabled pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.code-block-html-preview {
+    min-width: 0;
+    overflow: hidden;
+}
+
+.code-block-html-preview .live-artifact-preview[data-live-artifact-kind='html'] {
+    margin: 0;
+}
+
+.code-block-html-preview .live-artifact-body-html .live-artifact-frame {
+    min-height: 180px;
+}
+
 .live-artifact-preview {
     border-top: 1px solid rgba(255, 255, 255, 0.08);
     background: color-mix(in srgb, var(--bg-body) 92%, var(--code-bg));
@@ -123,6 +184,23 @@
     border-top: 0;
     background: transparent;
     overflow: visible;
+}
+
+.live-artifact-streaming-placeholder {
+    min-height: 120px;
+    margin: 12px 0;
+    display: grid;
+    place-items: center;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--bg-body) 94%, var(--code-bg));
+    color: var(--text-tertiary);
+    font-size: 13px;
+}
+
+[data-theme='light'] .live-artifact-streaming-placeholder {
+    border-color: #d8dde6;
+    background: #f8fafd;
 }
 
 [data-theme='light'] .live-artifact-preview[data-live-artifact-kind='html'] {

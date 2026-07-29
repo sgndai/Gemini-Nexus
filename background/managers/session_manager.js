@@ -3,8 +3,27 @@ import { getConnectionSettings } from './session/settings_store.js';
 import { RequestDispatcher } from './session/request_dispatcher.js';
 import { classifyProviderError, isUnavailableWebAuthError } from './session/error_classifier.js';
 import { keepAliveManager } from './keep_alive.js';
+import {
+    DEFAULT_CONTEXT_MODE,
+    normalizeContextRecentTurns,
+} from '../../shared/config/constants.js';
 
 const REQUEST_CANCELLED_TEXT = 'Request cancelled.';
+
+function getRequestScopeKey(request = {}) {
+    const explicit = String(request.requestScopeKey || '').trim();
+    if (explicit) return explicit;
+
+    const source = String(request.source || 'request').trim() || 'request';
+    const tabId = Number.isInteger(request.sidePanelTabId)
+        ? request.sidePanelTabId
+        : Number.isInteger(request.tabId)
+          ? request.tabId
+          : 'none';
+    const sessionId = String(request.sessionId || 'none');
+    const requestId = String(request.requestId || 'none');
+    return `${source}:${tabId}:${sessionId}:${requestId}`;
+}
 
 function createGeminiAuthLink(accountIndex) {
     const href = `https://gemini.google.com/u/${accountIndex}/`;
@@ -15,19 +34,51 @@ export class GeminiSessionManager {
     constructor() {
         this.auth = new AuthManager();
         this.dispatcher = new RequestDispatcher(this.auth);
-        this.abortController = null;
+        this.abortControllers = new Map();
     }
 
     async ensureInitialized() {
         await this.auth.ensureInitialized();
     }
 
+    async buildPromptPreview(request, systemSections = []) {
+        const storedSettings = await getConnectionSettings({ provider: request.provider });
+        const settings = {
+            ...storedSettings,
+            contextMode:
+                request.contextMode === 'recent'
+                    ? 'recent'
+                    : request.contextMode === 'summary'
+                      ? 'summary'
+                      : storedSettings.contextMode || DEFAULT_CONTEXT_MODE,
+            contextRecentTurns:
+                request.contextRecentTurns === undefined
+                    ? storedSettings.contextRecentTurns
+                    : normalizeContextRecentTurns(request.contextRecentTurns),
+        };
+
+        let files = [];
+        if (Array.isArray(request.files)) {
+            files = request.files;
+        } else if (request.image) {
+            files = [
+                {
+                    base64: request.image,
+                    type: request.imageType,
+                    name: request.imageName || 'image.png',
+                },
+            ];
+        }
+
+        return this.dispatcher.preview(request, settings, files, systemSections);
+    }
+
     async handleSendPrompt(request, onUpdate) {
-        // Cancel previous if exists
-        this.cancelCurrentRequest();
+        const requestScopeKey = getRequestScopeKey(request);
+        this.cancelCurrentRequest(requestScopeKey);
 
         const abortController = new AbortController();
-        this.abortController = abortController;
+        this.abortControllers.set(requestScopeKey, abortController);
         const signal = abortController.signal;
         let thoughtsStartedAt = null;
         let thoughtsDurationSeconds = null;
@@ -49,7 +100,20 @@ export class GeminiSessionManager {
         keepAliveManager.beginStreamHeartbeat();
 
         try {
-            const settings = await getConnectionSettings({ provider: request.provider });
+            const storedSettings = await getConnectionSettings({ provider: request.provider });
+            const settings = {
+                ...storedSettings,
+                contextMode:
+                    request.contextMode === 'recent'
+                        ? 'recent'
+                        : request.contextMode === 'summary'
+                          ? 'summary'
+                          : storedSettings.contextMode || DEFAULT_CONTEXT_MODE,
+                contextRecentTurns:
+                    request.contextRecentTurns === undefined
+                        ? storedSettings.contextRecentTurns
+                        : normalizeContextRecentTurns(request.contextRecentTurns),
+            };
 
             // Normalize files
             let files = [];
@@ -134,8 +198,8 @@ export class GeminiSessionManager {
                 retryable,
             };
         } finally {
-            if (this.abortController === abortController) {
-                this.abortController = null;
+            if (this.abortControllers.get(requestScopeKey) === abortController) {
+                this.abortControllers.delete(requestScopeKey);
             }
             // Always disarm the heartbeat, whether the stream completed, was
             // cancelled, or errored. Without this the alarm fires forever.
@@ -143,13 +207,34 @@ export class GeminiSessionManager {
         }
     }
 
-    cancelCurrentRequest() {
-        if (this.abortController) {
-            this.abortController.abort();
-            this.abortController = null;
+    cancelCurrentRequest(requestScopeKey) {
+        const scopeKey = String(requestScopeKey || '').trim();
+        if (scopeKey) {
+            const controller = this.abortControllers.get(scopeKey);
+            if (!controller) return false;
+            controller.abort();
+            this.abortControllers.delete(scopeKey);
             return true;
         }
-        return false;
+
+        let cancelled = false;
+        for (const controller of this.abortControllers.values()) {
+            controller.abort();
+            cancelled = true;
+        }
+        this.abortControllers.clear();
+        return cancelled;
+    }
+
+    cancelRequestsMatching(predicate) {
+        let cancelled = false;
+        for (const [scopeKey, controller] of this.abortControllers.entries()) {
+            if (!predicate(scopeKey)) continue;
+            controller.abort();
+            this.abortControllers.delete(scopeKey);
+            cancelled = true;
+        }
+        return cancelled;
     }
 
     async setContext(context, model) {

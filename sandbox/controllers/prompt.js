@@ -2,9 +2,15 @@ import { appendMessage } from '../render/message.js';
 import { sendToBackground, saveSessionsToStorage } from '../../shared/messaging/index.js';
 import { t } from '../core/i18n.js';
 import {
+    getImageAttachmentDataUrls,
     normalizeMessageImages,
     normalizeUserAttachments,
 } from '../../shared/attachments/index.js';
+import {
+    appendAttachmentTextBlocks,
+    prepareAttachmentsForRequest,
+} from '../../shared/attachments/capabilities.js';
+import { createPrefixedId } from '../../shared/utils/index.js';
 import { getLiveArtifactsSystemInstruction } from '../core/live_artifacts.js';
 
 // Idle (no stream / tool activity) budget before the UI treats a run as stuck.
@@ -29,15 +35,42 @@ export class PromptController {
     }
 
     buildRequestPayload(text, files, sessionId, extra = {}) {
+        const selectedProvider = this.app.getSelectedProvider();
         const selectedModel = this.app.getSelectedModel();
         const conn = this.getConnectionData();
+        const activePreset = this.app.getActiveSystemPromptPreset?.() || null;
+        const presetInstruction = activePreset?.content || '';
         const liveArtifactsInstruction =
             this.app.liveArtifactsEnabled === true
                 ? getLiveArtifactsSystemInstruction(this.getUiLanguage())
                 : '';
         const extraSystemInstruction =
             typeof extra.systemInstruction === 'string' ? extra.systemInstruction.trim() : '';
-        const systemInstruction = [liveArtifactsInstruction, extraSystemInstruction]
+        const systemInstructionParts = [
+            presetInstruction
+                ? {
+                      kind: 'preset',
+                      label: activePreset?.name || t('systemPromptPresets'),
+                      text: presetInstruction,
+                  }
+                : null,
+            liveArtifactsInstruction
+                ? {
+                      kind: 'live-artifacts',
+                      label: t('liveArtifacts'),
+                      text: liveArtifactsInstruction,
+                  }
+                : null,
+            extraSystemInstruction
+                ? {
+                      kind: 'extra',
+                      label: t('requestPreviewAdditionalSystem'),
+                      text: extraSystemInstruction,
+                  }
+                : null,
+        ].filter(Boolean);
+        const systemInstruction = systemInstructionParts
+            .map((part) => part.text)
             .filter(Boolean)
             .join('\n\n');
         const requestExtra = { ...extra };
@@ -75,10 +108,16 @@ export class PromptController {
             action: 'SEND_PROMPT',
             text,
             files,
+            provider: selectedProvider,
             model: selectedModel,
+            uiLanguage: this.getUiLanguage(),
             webThinkingLevel: conn.webThinkingLevel,
             includePageContext: this.app.pageContextActive,
+            pageContextSelection: this.app.getPageContextSelection?.() || null,
+            contextMode: this.app.contextSettings?.mode || 'summary',
+            contextRecentTurns: this.app.contextSettings?.recentTurns || 10,
             enableBrowserControl: this.app.browserControlActive,
+            liveArtifactsEnabled: this.app.liveArtifactsEnabled === true,
             hostIsTab: this.app.hostIsTab === true,
             enableMcpTools,
             mcpServers,
@@ -91,7 +130,7 @@ export class PromptController {
                     ? firstServer.enabledTools
                     : [],
             sessionId,
-            ...(systemInstruction ? { systemInstruction } : {}),
+            ...(systemInstruction ? { systemInstruction, systemInstructionParts } : {}),
             ...requestExtra,
         };
     }
@@ -108,9 +147,7 @@ export class PromptController {
     }
 
     getConnectionProvider() {
-        const conn = this.getConnectionData();
-        if (conn.provider) return conn.provider;
-        return conn.useOfficialApi === true ? 'official' : 'web';
+        return this.app.getSelectedProvider?.() || 'web';
     }
 
     canEditHistory() {
@@ -125,9 +162,11 @@ export class PromptController {
         };
     }
 
-    setGeneratingState(isGenerating, sessionId = null) {
+    setGeneratingState(isGenerating, sessionId = null, requestId = null) {
         this.app.isGenerating = isGenerating;
         this.app.generatingSessionId = isGenerating ? sessionId : null;
+        this.app.generatingRequestId = isGenerating ? requestId : null;
+        this.app.generatingTabId = isGenerating ? this.app.currentTabId || null : null;
         if (isGenerating) {
             const now = Date.now();
             this.generationStartedAt = now;
@@ -173,6 +212,8 @@ export class PromptController {
         }
         this.app.isGenerating = false;
         this.app.generatingSessionId = null;
+        this.app.generatingRequestId = null;
+        this.app.generatingTabId = null;
         this.generationStartedAt = 0;
         this.lastGenerationActivityAt = 0;
         this.ui.setLoading(false);
@@ -195,6 +236,15 @@ export class PromptController {
      * Budget is idle time since last activity (stream/tool), not wall clock
      * from send — re-armed by markGenerationActivity().
      */
+    getCancellationPayload() {
+        return {
+            action: 'CANCEL_PROMPT',
+            sidePanelTabId: this.app.generatingTabId || this.app.currentTabId || null,
+            sessionId: this.app.generatingSessionId || null,
+            requestId: this.app.generatingRequestId || null,
+        };
+    }
+
     _armGenerationWatchdog(isGenerating) {
         if (this._generationWatchdogTimer) {
             clearTimeout(this._generationWatchdogTimer);
@@ -202,6 +252,7 @@ export class PromptController {
         }
         if (!isGenerating) return;
         const startedFor = this.app.generatingSessionId;
+        const startedRequestId = this.app.generatingRequestId;
         const timeoutMs =
             this.app.browserControlActive === true
                 ? WATCHDOG_BROWSER_CONTROL_MS
@@ -210,6 +261,7 @@ export class PromptController {
             this._generationWatchdogTimer = null;
             if (!this.app.isGenerating) return;
             if (startedFor && this.app.generatingSessionId !== startedFor) return;
+            if (startedRequestId && this.app.generatingRequestId !== startedRequestId) return;
 
             const last = this.lastGenerationActivityAt || this.generationStartedAt || 0;
             const idleMs = last ? Date.now() - last : timeoutMs;
@@ -225,7 +277,7 @@ export class PromptController {
             // Cancel the SW run so late tool outputs / replies cannot race a
             // new send. forceClear alone only unlocks UI and drops messages.
             this.cancellationTimestamp = Date.now();
-            sendToBackground({ action: 'CANCEL_PROMPT' });
+            sendToBackground(this.getCancellationPayload());
             this.forceClearGenerating({ status: t('requestTimedOut'), keepStatusMs: 4000 });
         }, timeoutMs);
     }
@@ -249,7 +301,173 @@ export class PromptController {
         });
     }
 
-    async sendPromptText(text, files = []) {
+    formatAttachmentFeedback(feedback) {
+        const parts = [];
+        const format = (key, replacements = {}) => {
+            let message = t(key);
+            Object.entries(replacements).forEach(([name, value]) => {
+                message = message.replace(`{${name}}`, String(value));
+            });
+            return message;
+        };
+
+        if (feedback.injectedTextFiles.length > 0) {
+            parts.push(
+                format('attachmentTextFilesInjected', {
+                    count: feedback.injectedTextFiles.length,
+                })
+            );
+        }
+        if (feedback.ignoredImages.length > 0) {
+            parts.push(format('attachmentImagesIgnored', { count: feedback.ignoredImages.length }));
+        }
+        if (feedback.skippedPdfs.length > 0) {
+            parts.push(format('attachmentPdfsSkipped', { count: feedback.skippedPdfs.length }));
+        }
+        if (feedback.skippedTooLarge.length > 0) {
+            parts.push(
+                format('attachmentOversizeSkipped', {
+                    count: feedback.skippedTooLarge.length,
+                    perFile: feedback.maxCharsPerFile.toLocaleString(),
+                    total: feedback.maxTotalChars.toLocaleString(),
+                })
+            );
+        }
+        if (feedback.skippedUnsupported.length > 0) {
+            parts.push(
+                format('attachmentUnsupportedSkipped', {
+                    count: feedback.skippedUnsupported.length,
+                })
+            );
+        }
+        if (feedback.readFailures.length > 0) {
+            parts.push(format('attachmentReadFailed', { count: feedback.readFailures.length }));
+        }
+
+        return parts.join(' ');
+    }
+
+    getAttachmentFeedbackKind(feedback) {
+        return feedback.ignoredImages.length > 0 ||
+            feedback.skippedPdfs.length > 0 ||
+            feedback.skippedTooLarge.length > 0 ||
+            feedback.skippedUnsupported.length > 0 ||
+            feedback.readFailures.length > 0
+            ? 'warning'
+            : 'info';
+    }
+
+    async prepareOutgoingAttachments(text, files) {
+        const provider = this.app.getSelectedProvider();
+        const model = this.app.getSelectedModel();
+        const prepared = await prepareAttachmentsForRequest(files, provider, model);
+        return {
+            ...prepared,
+            requestText: appendAttachmentTextBlocks(text, prepared.textBlocks),
+            feedbackMessage: this.formatAttachmentFeedback(prepared.feedback),
+        };
+    }
+
+    getEffectiveOutgoingText(text, files) {
+        const normalizedText = String(text || '').trim();
+        const normalizedFiles = normalizeUserAttachments(files);
+        const canRunPresetOnPage =
+            !normalizedText &&
+            normalizedFiles.length === 0 &&
+            this.app.pageContextActive === true &&
+            Boolean(this.app.getActiveSystemPromptPreset?.());
+        return normalizedText || (canRunPresetOnPage ? t('presetPageContextPrompt') : '');
+    }
+
+    buildPreviewFingerprint(text, files, session = this.sessionManager.getCurrentSession()) {
+        const normalizedFiles = normalizeUserAttachments(files).map((file) => ({
+            name: file.name || '',
+            type: file.type || '',
+            delivery: file.delivery || '',
+            dataLength: typeof file.base64 === 'string' ? file.base64.length : 0,
+            textLength: typeof file.textContent === 'string' ? file.textContent.length : 0,
+        }));
+        const historyShape = (Array.isArray(session?.messages) ? session.messages : []).map(
+            (message) => ({
+                role: message?.role || '',
+                kind: message?.kind || '',
+                text: String(message?.text || ''),
+                attachments: normalizeUserAttachments(message?.attachments).map((file) => ({
+                    name: file.name || '',
+                    type: file.type || '',
+                    delivery: file.delivery || '',
+                    dataLength: typeof file.base64 === 'string' ? file.base64.length : 0,
+                    textLength: typeof file.textContent === 'string' ? file.textContent.length : 0,
+                })),
+            })
+        );
+        return JSON.stringify({
+            text: String(text || ''),
+            files: normalizedFiles,
+            provider: this.app.getSelectedProvider(),
+            model: this.app.getSelectedModel(),
+            pageContextActive: this.app.pageContextActive === true,
+            pageContextSelection: this.app.getPageContextSelection?.() || null,
+            contextSettings: this.app.contextSettings || null,
+            browserControl: this.app.browserControlActive === true,
+            liveArtifacts: this.app.liveArtifactsEnabled === true,
+            presetId: this.app.getActiveSystemPromptPresetId?.() || null,
+            presetText: this.app.getActiveSystemPromptText?.() || '',
+            sessionId: session?.id || null,
+            history: historyShape,
+        });
+    }
+
+    async createPromptPreviewRequest() {
+        if (this.app.isSelectedRouteAvailable?.() === false) {
+            throw new Error(t('providerRouteUnavailable'));
+        }
+
+        const inputText = this.ui.inputFn.value.trim();
+        const normalizedFiles = normalizeUserAttachments(this.imageManager.getFiles());
+        const effectiveText = this.getEffectiveOutgoingText(inputText, normalizedFiles);
+        const prepared = await this.prepareOutgoingAttachments(effectiveText, normalizedFiles);
+        if (!prepared.requestText && prepared.requestFiles.length === 0) {
+            throw new Error(t('requestPreviewNothingToPreview'));
+        }
+
+        const session = this.sessionManager.getCurrentSession();
+        const requestId = createPrefixedId('preview');
+        const payload = this.buildRequestPayload(
+            prepared.requestText,
+            prepared.requestFiles,
+            session?.id || null,
+            {
+                action: 'PREVIEW_PROMPT',
+                requestId,
+                originalUserText: effectiveText,
+                historyPromptText: effectiveText,
+                historyFiles: prepared.historyAttachments,
+                historyOverride: Array.isArray(session?.messages) ? session.messages : [],
+                attachmentCapabilities: prepared.capabilities,
+            }
+        );
+
+        return {
+            payload,
+            requestId,
+            fingerprint: this.buildPreviewFingerprint(effectiveText, normalizedFiles, session),
+            feedbackMessage: [
+                prepared.feedbackMessage,
+                this.app.getPageContextLongWarning?.() || '',
+            ]
+                .filter(Boolean)
+                .join(' '),
+        };
+    }
+
+    getCurrentPreviewFingerprint() {
+        const files = normalizeUserAttachments(this.imageManager.getFiles());
+        const text = this.getEffectiveOutgoingText(this.ui.inputFn.value, files);
+        return this.buildPreviewFingerprint(text, files, this.sessionManager.getCurrentSession());
+    }
+
+    async sendPromptText(text, files = [], options = {}) {
         if (this.app.isGenerating) {
             console.info('[Gemini Nexus] send ignored: already generating', {
                 sessionId: this.app.generatingSessionId,
@@ -257,7 +475,29 @@ export class PromptController {
             return;
         }
 
-        if (!text && files.length === 0) {
+        if (this.app.isSelectedRouteAvailable?.() === false) {
+            this.ui.updateStatus(t('providerRouteUnavailable'));
+            return;
+        }
+
+        const normalizedFiles = normalizeUserAttachments(files);
+        const effectiveText = this.getEffectiveOutgoingText(text, normalizedFiles);
+        const prepared = await this.prepareOutgoingAttachments(effectiveText, normalizedFiles);
+        const pageContextWarning = this.app.getPageContextLongWarning?.() || '';
+        const combinedFeedbackMessage = [prepared.feedbackMessage, pageContextWarning]
+            .filter(Boolean)
+            .join(' ');
+        const requestText = prepared.requestText;
+        const requestFiles = prepared.requestFiles;
+        const historyAttachments = prepared.historyAttachments;
+
+        if (!requestText && requestFiles.length === 0) {
+            if (combinedFeedbackMessage) {
+                this.ui.showAttachmentFeedback?.(combinedFeedbackMessage, {
+                    kind: 'warning',
+                    durationMs: 0,
+                });
+            }
             this.ui.updateStatus(t('enterMessageToSend'));
             setTimeout(() => {
                 if (!this.app.isGenerating) this.ui.updateStatus('');
@@ -266,7 +506,9 @@ export class PromptController {
         }
 
         if (!this.sessionManager.currentSessionId) {
-            this.sessionManager.createSession();
+            const newSession = this.sessionManager.createSession(this.app.getCurrentChatRoute?.());
+            this.app.applyDraftSystemPromptPresetToSession?.(newSession);
+            this.app.applyDraftChatRouteToSession?.(newSession);
         }
 
         const currentId = this.sessionManager.currentSessionId;
@@ -276,27 +518,28 @@ export class PromptController {
             this.ui.updateStatus(t('sessionCreateFailed'));
             return;
         }
+        session.route = {
+            provider: this.app.getSelectedProvider(),
+            model: this.app.getSelectedModel(),
+        };
 
         if (session.messages.length === 0) {
-            const titleUpdate = this.sessionManager.updateTitle(currentId, text || t('imageSent'));
+            const titleUpdate = this.sessionManager.updateTitle(
+                currentId,
+                effectiveText || historyAttachments[0]?.name || t('imageSent')
+            );
             if (titleUpdate) this.app.sessionFlow.refreshHistoryUI();
         }
 
-        const displayAttachments = files.length > 0 ? files : null;
-
+        const displayAttachments = historyAttachments.length > 0 ? historyAttachments : null;
         const messageIndex = session.messages.length;
 
-        appendMessage(
-            this.ui.historyDiv,
-            text,
-            'user',
-            displayAttachments,
-            null,
-            null,
-            this.getMessageEditOptions(messageIndex)
-        );
+        appendMessage(this.ui.historyDiv, effectiveText, 'user', displayAttachments, null, null, {
+            ...this.getMessageEditOptions(messageIndex),
+            sessionMessageIndex: messageIndex,
+        });
 
-        this.sessionManager.addMessage(currentId, 'user', text, displayAttachments);
+        this.sessionManager.addMessage(currentId, 'user', effectiveText, displayAttachments);
 
         saveSessionsToStorage(this.sessionManager.getPersistableSessions(), {
             type: 'upsertSession',
@@ -316,22 +559,46 @@ export class PromptController {
             sendToBackground({
                 action: 'SET_CONTEXT',
                 context: session.context,
+                provider: this.app.getSelectedProvider(),
                 model: this.app.getSelectedModel(),
             });
         }
 
         this.ui.resetInput();
         this.imageManager.clearFile();
+        if (combinedFeedbackMessage) {
+            this.ui.showAttachmentFeedback?.(combinedFeedbackMessage, {
+                kind:
+                    pageContextWarning ||
+                    this.getAttachmentFeedbackKind(prepared.feedback) === 'warning'
+                        ? 'warning'
+                        : 'info',
+                durationMs: 0,
+            });
+        } else {
+            this.ui.clearAttachmentFeedback?.();
+        }
 
-        this.setGeneratingState(true, currentId);
+        const requestId = createPrefixedId('prompt');
+        this.setGeneratingState(true, currentId, requestId);
 
-        const payload = this.buildRequestPayload(text, files, currentId);
+        const payload = this.buildRequestPayload(requestText, requestFiles, currentId, {
+            requestId,
+            historyPromptText: effectiveText,
+            historyFiles: historyAttachments,
+            attachmentCapabilities: prepared.capabilities,
+            ...(options.preparedPromptSnapshot
+                ? { preparedPromptSnapshot: options.preparedPromptSnapshot }
+                : {}),
+        });
         console.info('[Gemini Nexus] SEND_PROMPT → parent', {
             sessionId: currentId,
+            provider: payload.provider,
             model: payload.model,
             enableBrowserControl: payload.enableBrowserControl,
-            textLen: (text || '').length,
-            files: Array.isArray(files) ? files.length : 0,
+            textLen: requestText.length,
+            files: requestFiles.length,
+            attachmentCapabilities: prepared.capabilities,
         });
         sendToBackground(payload);
     }
@@ -343,6 +610,16 @@ export class PromptController {
         const files = this.imageManager.getFiles();
 
         await this.sendPromptText(text, files);
+    }
+
+    async sendFromPreview({ preparedPromptSnapshot = null } = {}) {
+        if (!preparedPromptSnapshot) {
+            this.ui.updateStatus(t('requestPreviewFailed'));
+            return;
+        }
+        const text = this.ui.inputFn.value.trim();
+        const files = this.imageManager.getFiles();
+        await this.sendPromptText(text, files, { preparedPromptSnapshot });
     }
 
     async sendText(text) {
@@ -371,12 +648,34 @@ export class PromptController {
             return false;
         }
 
+        const prepared = await this.prepareOutgoingAttachments(nextText, files);
+        if (!prepared.requestText && prepared.requestFiles.length === 0) {
+            if (prepared.feedbackMessage) {
+                this.ui.showAttachmentFeedback?.(prepared.feedbackMessage, {
+                    kind: 'warning',
+                    durationMs: 0,
+                });
+            }
+            return false;
+        }
+
         const editResult = this.sessionManager.editUserMessageAndTruncate(
             currentId,
             messageIndex,
             nextText
         );
         if (!editResult) return false;
+
+        const editedAttachments = prepared.historyAttachments;
+        if (editedAttachments.length > 0) {
+            editResult.message.attachments = editedAttachments;
+            const images = getImageAttachmentDataUrls(editedAttachments);
+            if (images.length > 0) editResult.message.image = images;
+            else delete editResult.message.image;
+        } else {
+            delete editResult.message.attachments;
+            delete editResult.message.image;
+        }
 
         saveSessionsToStorage(this.sessionManager.getPersistableSessions(), {
             type: 'replaceSession',
@@ -387,12 +686,25 @@ export class PromptController {
 
         this.imageManager.clearFile();
         this.ui.resetInput();
-        this.setGeneratingState(true, currentId);
+        if (prepared.feedbackMessage) {
+            this.ui.showAttachmentFeedback?.(prepared.feedbackMessage, {
+                kind: this.getAttachmentFeedbackKind(prepared.feedback),
+                durationMs: 0,
+            });
+        } else {
+            this.ui.clearAttachmentFeedback?.();
+        }
+        const requestId = createPrefixedId('prompt');
+        this.setGeneratingState(true, currentId, requestId);
 
         sendToBackground(
-            this.buildRequestPayload(nextText, files, currentId, {
+            this.buildRequestPayload(prepared.requestText, prepared.requestFiles, currentId, {
+                requestId,
+                historyPromptText: nextText,
+                historyFiles: prepared.historyAttachments,
                 historyOverride: editResult.previousMessages,
                 sessionSnapshot: editResult.session,
+                attachmentCapabilities: prepared.capabilities,
             })
         );
 
@@ -406,7 +718,7 @@ export class PromptController {
         const wasGenerating = this.app.isGenerating === true;
         this.cancellationTimestamp = Date.now();
         if (wasGenerating) {
-            sendToBackground({ action: 'CANCEL_PROMPT' });
+            sendToBackground(this.getCancellationPayload());
         }
         this.forceClearGenerating({
             status: wasGenerating ? t('cancelled') : '',

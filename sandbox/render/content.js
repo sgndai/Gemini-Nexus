@@ -1,5 +1,6 @@
 import { transformMarkdown } from './pipeline.js';
 import { cleanupLiveArtifacts, enhanceLiveArtifacts } from './artifacts.js';
+import { applyCodeBlockPreferences } from './code_block_controls.js';
 import { formatT, t } from '../core/i18n.js';
 import { TemplateIcons } from '../ui/templates/icons.js';
 import { createPrefixedId } from '../../shared/utils/index.js';
@@ -260,6 +261,26 @@ function getStructuredPreviewValue(value) {
     return undefined;
 }
 
+function renderLiveArtifactStreamingPlaceholder(contentDiv) {
+    const existing = contentDiv.firstElementChild;
+    if (
+        existing?.classList.contains('live-artifact-streaming-placeholder') &&
+        contentDiv.childElementCount === 1
+    ) {
+        return;
+    }
+
+    cleanupLiveArtifacts(contentDiv);
+    contentDiv.innerHTML = '';
+
+    const placeholder = document.createElement('div');
+    placeholder.className = 'live-artifact-streaming-placeholder';
+    placeholder.setAttribute('role', 'status');
+    placeholder.setAttribute('aria-live', 'polite');
+    placeholder.textContent = t('liveArtifactGenerating');
+    contentDiv.appendChild(placeholder);
+}
+
 function looksLikeJsonStructure(text) {
     const trimmed = (text || '').trim();
     return trimmed.startsWith('{') || trimmed.startsWith('[');
@@ -437,6 +458,17 @@ function createToolDisclosure(contentDiv, text, options = {}) {
 
 // Helper: Render Markdown/Math/Text into an element
 export function renderContent(contentDiv, text, role, options = {}) {
+    const holdLiveArtifactPreview =
+        role === 'ai' &&
+        options.liveArtifactsEnabled === true &&
+        options.isStreaming === true &&
+        options.isFinal !== true;
+
+    if (holdLiveArtifactPreview) {
+        renderLiveArtifactStreamingPlaceholder(contentDiv);
+        return;
+    }
+
     // Release message listeners / iframe resources from any prior Live Artifact
     // previews before we overwrite innerHTML (streaming updates, rerenders, etc).
     cleanupLiveArtifacts(contentDiv);
@@ -467,8 +499,12 @@ export function renderContent(contentDiv, text, role, options = {}) {
         }
 
         enhanceLiveArtifacts(contentDiv, {
+            allowHtmlCodeBlocks: options.liveArtifactsEnabled === true,
             deferMermaidErrors: options.isStreaming === true && options.isFinal !== true,
             deferGraphvizErrors: options.isStreaming === true && options.isFinal !== true,
+        });
+        applyCodeBlockPreferences(contentDiv, undefined, {
+            allowHtmlPreview: options.isStreaming !== true || options.isFinal === true,
         });
     } else {
         // User message OR fallback if marked not loaded yet

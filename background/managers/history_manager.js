@@ -60,6 +60,7 @@ function createAiHistoryMessage(result) {
         thoughtSignature: result.thoughtSignature, // Save context signature for Gemini 3
         officialContent: result.officialContent || null,
         suppressCopy: result.suppressCopy === true,
+        liveArtifactsEnabled: result.liveArtifactsEnabled === true,
     };
 }
 

@@ -11,6 +11,7 @@ describe('SidebarTemplate', () => {
         const expandedPane = sidebar.querySelector('.sidebar-expanded-pane');
         const collapsedRail = sidebar.querySelector('.collapsed-sidebar-rail');
         const header = expandedPane.querySelector('.sidebar-header');
+        const viewTabs = sidebar.querySelector('.sidebar-view-tabs');
         const actions = sidebar.querySelector('.sidebar-actions');
         const historySection = sidebar.querySelector('.sidebar-history');
 
@@ -25,6 +26,8 @@ describe('SidebarTemplate', () => {
         expect(brand.querySelector('.sidebar-header-title').textContent).toBe('Gemini Nexus');
         expect(brand.querySelector('.sidebar-header-title').className).toBe('sidebar-header-title');
         expect(header.lastElementChild.id).toBe('close-sidebar');
+        expect(viewTabs.querySelector('#sidebar-history-tab')).not.toBeNull();
+        expect(viewTabs.querySelector('#sidebar-outline-tab')).not.toBeNull();
         expect(actions.querySelector('#new-chat-sidebar-btn')).not.toBeNull();
         expect(actions.querySelector('#sidebar-search-toggle')).not.toBeNull();
         expect(actions.querySelector('#new-group-sidebar-btn')).not.toBeNull();
@@ -36,6 +39,8 @@ describe('SidebarTemplate', () => {
 
         expect(historySection.querySelector('.history-list-label')).toBeNull();
         expect(historySection.querySelector('#history-list')).not.toBeNull();
+        expect(historySection.querySelector('#conversation-outline')).not.toBeNull();
+        expect(historySection.querySelector('#conversation-outline').hidden).toBe(true);
         expect(sidebar.querySelector('.sidebar-footer #settings-btn')).not.toBeNull();
 
         expect(collapsedRail.querySelector('#collapsed-sidebar-toggle')).not.toBeNull();

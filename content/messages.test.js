@@ -37,6 +37,7 @@ describe('GeminiMessageRouter capture routing', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         delete window.GeminiMessageRouter;
+        delete window.GeminiPageAdapters;
     });
 
     it('hides the floating toolbar before capture when asked by the background', async () => {
@@ -268,5 +269,42 @@ describe('GeminiMessageRouter capture routing', () => {
         } finally {
             warnSpy.mockRestore();
         }
+    });
+
+    it('returns structured adapter output for page-content requests', async () => {
+        const router = await installMessageRouter();
+        window.GeminiPageAdapters = {
+            extract: vi.fn(async () => ({
+                content: '# ChatGPT Conversation',
+                adapter: 'chatgpt',
+                metadata: { messageCount: 2 },
+                assets: [],
+                complete: true,
+            })),
+        };
+
+        const response = await new Promise((resolve) => {
+            router.handle(
+                {
+                    action: 'GET_PAGE_CONTENT',
+                    selection: { mode: 'recent', count: 10 },
+                    forceRefresh: true,
+                },
+                {},
+                resolve
+            );
+        });
+
+        expect(response).toEqual({
+            content: '# ChatGPT Conversation',
+            adapter: 'chatgpt',
+            metadata: { messageCount: 2 },
+            assets: [],
+            complete: true,
+        });
+        expect(window.GeminiPageAdapters.extract).toHaveBeenCalledWith({
+            selection: { mode: 'recent', count: 10 },
+            forceRefresh: true,
+        });
     });
 });

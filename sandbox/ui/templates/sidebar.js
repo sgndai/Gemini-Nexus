@@ -14,6 +14,11 @@ export const SidebarTemplate = `
                 </button>
             </div>
 
+            <div class="sidebar-view-tabs" role="tablist" aria-label="Sidebar view">
+                <button id="sidebar-history-tab" class="sidebar-view-tab active" type="button" role="tab" aria-selected="true" aria-controls="history-list" data-i18n="conversationList">Chats</button>
+                <button id="sidebar-outline-tab" class="sidebar-view-tab" type="button" role="tab" aria-selected="false" aria-controls="conversation-outline" data-i18n="conversationOutline">Outline</button>
+            </div>
+
             <div class="sidebar-actions">
                 <button id="new-chat-sidebar-btn" class="sidebar-action-row" data-i18n-title="newChatTooltip" title="New Chat">
                     ${TemplateIcons.NEW_CHAT}
@@ -37,7 +42,8 @@ export const SidebarTemplate = `
             </div>
 
             <div class="sidebar-history">
-                <div id="history-list" class="history-list"></div>
+                <div id="history-list" class="history-list" role="tabpanel" aria-labelledby="sidebar-history-tab"></div>
+                <div id="conversation-outline" class="conversation-outline" role="tabpanel" aria-labelledby="sidebar-outline-tab" hidden></div>
             </div>
 
             <div class="sidebar-footer">

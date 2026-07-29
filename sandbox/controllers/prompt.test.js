@@ -19,17 +19,25 @@ vi.mock('../core/i18n.js', () => ({
     t: (key) => key,
 }));
 
-function createPromptHarness({ text = 'Hello', files = [], liveArtifactsEnabled = false } = {}) {
+function createPromptHarness({
+    text = 'Hello',
+    files = [],
+    liveArtifactsEnabled = false,
+    provider = 'official',
+    model = 'gemini-test',
+} = {}) {
     const sessionManager = new SessionManager();
     sessionManager.enterDraft();
 
     const ui = {
         historyDiv: document.createElement('div'),
         inputFn: { value: text },
-        settings: { connectionData: { provider: 'official' } },
+        settings: { connectionData: { provider } },
         resetInput: vi.fn(),
         setLoading: vi.fn(),
         updateStatus: vi.fn(),
+        showAttachmentFeedback: vi.fn(),
+        clearAttachmentFeedback: vi.fn(),
     };
 
     const imageManager = {
@@ -45,7 +53,15 @@ function createPromptHarness({ text = 'Hello', files = [], liveArtifactsEnabled 
         generatingSessionId: null,
         boundSessionId: null,
         liveArtifactsEnabled,
-        getSelectedModel: vi.fn(() => 'gemini-test'),
+        getSelectedProvider: vi.fn(() => provider),
+        getSelectedModel: vi.fn(() => model),
+        getCurrentChatRoute: vi.fn(() => ({ provider, model })),
+        getPageContextSelection: vi.fn(() => null),
+        getPageContextLongWarning: vi.fn(() => ''),
+        contextSettings: { mode: 'summary', recentTurns: 10 },
+        applyDraftChatRouteToSession: vi.fn((session) => {
+            session.route = { provider, model };
+        }),
         saveCurrentTabSessionBinding: vi.fn(),
         sessionFlow: {
             refreshHistoryUI: vi.fn(),
@@ -108,12 +124,16 @@ describe('PromptController generation recovery', () => {
             vi.advanceTimersByTime(80_000);
             // Still active within the new budget — should not time out.
             expect(app.isGenerating).toBe(true);
-            expect(sendToBackground).not.toHaveBeenCalledWith({ action: 'CANCEL_PROMPT' });
+            expect(sendToBackground).not.toHaveBeenCalledWith(
+                expect.objectContaining({ action: 'CANCEL_PROMPT' })
+            );
 
             // Full idle budget after last activity → cancel SW + clear UI.
             vi.advanceTimersByTime(20_000);
             expect(app.isGenerating).toBe(false);
-            expect(sendToBackground).toHaveBeenCalledWith({ action: 'CANCEL_PROMPT' });
+            expect(sendToBackground).toHaveBeenCalledWith(
+                expect.objectContaining({ action: 'CANCEL_PROMPT', sessionId: 's1' })
+            );
         } finally {
             vi.useRealTimers();
         }
@@ -125,7 +145,9 @@ describe('PromptController generation recovery', () => {
         app.generatingSessionId = 's1';
         controller.cancel();
         expect(app.isGenerating).toBe(false);
-        expect(sendToBackground).toHaveBeenCalledWith({ action: 'CANCEL_PROMPT' });
+        expect(sendToBackground).toHaveBeenCalledWith(
+            expect.objectContaining({ action: 'CANCEL_PROMPT', sessionId: 's1' })
+        );
         expect(ui.setLoading).toHaveBeenCalledWith(false);
     });
 });
@@ -144,6 +166,7 @@ describe('PromptController.send', () => {
         expect(session).toBeTruthy();
         expect(session.title).toBe('Hello');
         expect(session.messages).toEqual([{ role: 'user', text: 'Hello' }]);
+        expect(session.route).toEqual({ provider: 'official', model: 'gemini-test' });
 
         expect(appendMessage).toHaveBeenCalledWith(
             ui.historyDiv,
@@ -168,6 +191,8 @@ describe('PromptController.send', () => {
         expect(sendToBackground).toHaveBeenLastCalledWith(
             expect.objectContaining({
                 action: 'SEND_PROMPT',
+                provider: 'official',
+                model: 'gemini-test',
                 text: 'Hello',
                 sessionId: session.id,
             })
@@ -187,6 +212,7 @@ describe('PromptController.send', () => {
         expect(sendToBackground).toHaveBeenCalledWith({
             action: 'SET_CONTEXT',
             context: ['conversation', 'response', 'choice'],
+            provider: 'official',
             model: 'gemini-test',
         });
         expect(sendToBackground).not.toHaveBeenCalledWith({ action: 'RESET_CONTEXT' });
@@ -244,6 +270,69 @@ describe('PromptController.send', () => {
                 action: 'SEND_PROMPT',
                 files,
             })
+        );
+    });
+
+    it('ignores images for a text-only model and continues with the text request', async () => {
+        const files = [
+            {
+                base64: 'data:image/png;base64,AAAA',
+                type: 'image/png',
+                name: 'diagram.png',
+            },
+        ];
+        const { controller, sessionManager, ui } = createPromptHarness({
+            text: 'Explain this without the image',
+            files,
+            provider: 'deepseek',
+            model: 'deepseek-chat',
+        });
+
+        await controller.send();
+
+        const request = sendToBackground.mock.calls.at(-1)[0];
+        expect(request.files).toEqual([]);
+        expect(request.text).toBe('Explain this without the image');
+        expect(sessionManager.getCurrentSession().messages[0]).toEqual({
+            role: 'user',
+            text: 'Explain this without the image',
+        });
+        expect(ui.showAttachmentFeedback).toHaveBeenCalledWith(
+            expect.stringContaining('attachmentImagesIgnored'),
+            expect.objectContaining({ kind: 'warning' })
+        );
+    });
+
+    it('injects text files into the request for providers without native documents', async () => {
+        const encoded = btoa('const answer = 42;');
+        const files = [
+            {
+                base64: `data:text/javascript;base64,${encoded}`,
+                type: 'text/javascript',
+                name: 'answer.js',
+            },
+        ];
+        const { controller, sessionManager, ui } = createPromptHarness({
+            text: 'Review the file',
+            files,
+            provider: 'deepseek',
+            model: 'deepseek-chat',
+        });
+
+        await controller.send();
+
+        const request = sendToBackground.mock.calls.at(-1)[0];
+        expect(request.files).toEqual([]);
+        expect(request.text).toContain('[Attached text file: answer.js]');
+        expect(request.text).toContain('const answer = 42;');
+        expect(sessionManager.getCurrentSession().messages[0].attachments[0]).toMatchObject({
+            name: 'answer.js',
+            delivery: 'text',
+            textContent: 'const answer = 42;',
+        });
+        expect(ui.showAttachmentFeedback).toHaveBeenCalledWith(
+            expect.stringContaining('attachmentTextFilesInjected'),
+            expect.objectContaining({ kind: 'info' })
         );
     });
 
@@ -311,6 +400,115 @@ describe('PromptController.send', () => {
             expect.objectContaining({
                 action: 'SEND_PROMPT',
                 text: '请继续完善 Artifact',
+            })
+        );
+    });
+});
+
+describe('PromptController provider route payloads', () => {
+    it('sends provider and model separately from the selected chat route', () => {
+        const { app, controller } = createPromptHarness();
+        app.getSelectedProvider.mockReturnValue('openrouter');
+        app.getSelectedModel.mockReturnValue('anthropic/claude-sonnet');
+
+        const payload = controller.buildRequestPayload('hello', [], 'session-1');
+
+        expect(payload.provider).toBe('openrouter');
+        expect(payload.model).toBe('anthropic/claude-sonnet');
+    });
+
+    it('allows history editing for an API route even when the global setting is web', () => {
+        const { app, controller, ui } = createPromptHarness();
+        ui.settings.connectionData.provider = 'web';
+        app.getSelectedProvider.mockReturnValue('official');
+
+        expect(controller.canEditHistory()).toBe(true);
+    });
+
+    it('includes the selected page-context range in prompt requests', () => {
+        const { app, controller } = createPromptHarness();
+        app.pageContextActive = true;
+        app.getPageContextSelection.mockReturnValue({
+            mode: 'recent',
+            count: 10,
+            roleMode: 'all',
+        });
+
+        expect(controller.buildRequestPayload('Summarize', [], 'session-1')).toEqual(
+            expect.objectContaining({
+                includePageContext: true,
+                pageContextSelection: {
+                    mode: 'recent',
+                    count: 10,
+                    roleMode: 'all',
+                },
+            })
+        );
+    });
+
+    it('includes the selected conversation-memory mode in prompt requests', () => {
+        const { app, controller } = createPromptHarness();
+        app.contextSettings = { mode: 'recent', recentTurns: 6 };
+
+        expect(controller.buildRequestPayload('Summarize', [], 'session-1')).toEqual(
+            expect.objectContaining({
+                contextMode: 'recent',
+                contextRecentTurns: 6,
+            })
+        );
+    });
+
+    it('warns about long page context without blocking or changing the prompt text', async () => {
+        const { app, controller, ui } = createPromptHarness({ text: 'Analyze this source' });
+        app.getPageContextLongWarning.mockReturnValue('long source warning');
+
+        await controller.send();
+
+        expect(sendToBackground).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                action: 'SEND_PROMPT',
+                text: 'Analyze this source',
+            })
+        );
+        expect(ui.showAttachmentFeedback).toHaveBeenCalledWith(
+            expect.stringContaining('long source warning'),
+            expect.objectContaining({ kind: 'warning', durationMs: 0 })
+        );
+    });
+
+    it('builds a preview request without creating or mutating a chat session', async () => {
+        const { controller, sessionManager } = createPromptHarness({ text: 'Preview this' });
+
+        const pending = await controller.createPromptPreviewRequest();
+
+        expect(sessionManager.currentSessionId).toBeNull();
+        expect(sessionManager.sessions).toEqual([]);
+        expect(pending.payload).toEqual(
+            expect.objectContaining({
+                action: 'PREVIEW_PROMPT',
+                text: 'Preview this',
+                originalUserText: 'Preview this',
+                historyOverride: [],
+            })
+        );
+        expect(pending.fingerprint).toContain('Preview this');
+    });
+
+    it('sends the exact prepared prompt snapshot reviewed in the modal', async () => {
+        const { controller } = createPromptHarness({ text: 'Send reviewed request' });
+        const preparedPromptSnapshot = {
+            version: 1,
+            requestText: 'Send reviewed request',
+            systemInstruction: 'Frozen page source',
+        };
+
+        await controller.sendFromPreview({ preparedPromptSnapshot });
+
+        expect(sendToBackground).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                action: 'SEND_PROMPT',
+                text: 'Send reviewed request',
+                preparedPromptSnapshot,
             })
         );
     });

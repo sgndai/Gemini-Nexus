@@ -1,7 +1,13 @@
-import { sendOfficialMessage } from '../../../services/providers/official.js';
-import { sendWebMessage } from '../../../services/providers/web.js';
-import { sendOpenAIMessage } from '../../../services/providers/openai_compatible.js';
-import { sendAnthropicMessage } from '../../../services/providers/anthropic.js';
+import { buildOfficialRequest, sendOfficialMessage } from '../../../services/providers/official.js';
+import { buildWebRequest, sendWebMessage } from '../../../services/providers/web.js';
+import {
+    buildOpenAIRequest,
+    sendOpenAIMessage,
+} from '../../../services/providers/openai_compatible.js';
+import {
+    buildAnthropicRequest,
+    sendAnthropicMessage,
+} from '../../../services/providers/anthropic.js';
 import {
     DEFAULT_CONTEXT_MODE,
     DEFAULT_CONTEXT_RECENT_TURNS,
@@ -16,6 +22,11 @@ import {
     normalizeMessageImages,
 } from '../../../shared/attachments/index.js';
 import {
+    filterAttachmentsForCapabilities,
+    getAttachmentCapabilities,
+} from '../../../shared/attachments/capabilities.js';
+import { textWithUnsupportedFileNotice } from '../../../services/providers/shared/attachments.js';
+import {
     createDedicatedApiChatPayload,
     getDedicatedApiHeaders,
     getDedicatedApiProviderConfig,
@@ -25,7 +36,7 @@ import {
     isDedicatedApiProvider,
 } from '../../../shared/settings/dedicated_providers.js';
 import { getHistory } from './history_store.js';
-import { prepareManagedContext } from './context_manager.js';
+import { prepareManagedContext, prepareManagedContextPreview } from './context_manager.js';
 import {
     isRefreshableWebAuthError,
     isUnavailableWebAuthError,
@@ -132,7 +143,8 @@ function isCurrentUserMessage(message, request, files) {
     const expectedText = request.historyPromptText ?? request.text ?? '';
     const actualText = message.text ?? '';
     if (actualText !== expectedText) return false;
-    return arraysEqual(getMessageAttachmentDataUrls(message), getFileImages(files));
+    const expectedFiles = Array.isArray(request.historyFiles) ? request.historyFiles : files;
+    return arraysEqual(getMessageAttachmentDataUrls(message), getFileImages(expectedFiles));
 }
 
 function omitCurrentUserMessage(history, request, files) {
@@ -257,6 +269,9 @@ function createContextStatusSender(request, settings) {
         chrome.runtime
             .sendMessage({
                 action: 'GEMINI_CONTEXT_STATUS',
+                source: request.source || 'sidepanel',
+                tabId: request.sidePanelTabId ?? request.tabId ?? null,
+                requestId: request.requestId || null,
                 sessionId: request.sessionId || null,
                 state,
                 mode: settings.contextMode || DEFAULT_CONTEXT_MODE,
@@ -298,17 +313,24 @@ function describeWebHistoryAttachments(message) {
     return describeMessageAttachmentMarkers(message).join(' ');
 }
 
-function formatWebHistoryMessage(message) {
+function formatWebHistoryMessage(message, capabilities) {
     const role = message?.role === 'ai' ? 'Assistant' : 'User';
-    const text = compactWebHistoryText(message?.text);
+    const text = compactWebHistoryText(
+        message?.role === 'user'
+            ? textWithUnsupportedFileNotice(
+                  message?.text,
+                  filterAttachmentsForCapabilities(message?.attachments, capabilities)
+              )
+            : message?.text
+    );
     const attachments = describeWebHistoryAttachments(message);
     if (!text && !attachments) return null;
     return `${role}: ${[text, attachments].filter(Boolean).join(' ')}`;
 }
 
-function buildWebPromptWithHistory(currentText, history) {
+function buildWebPromptWithHistory(currentText, history, capabilities) {
     const historyLines = (Array.isArray(history) ? history : [])
-        .map(formatWebHistoryMessage)
+        .map((message) => formatWebHistoryMessage(message, capabilities))
         .filter(Boolean);
 
     if (historyLines.length === 0) return currentText;
@@ -326,6 +348,270 @@ function buildWebPromptWithHistory(currentText, history) {
 function stripNativeWebContextIds(context = {}) {
     const { contextIds, ...authContext } = context;
     return authContext;
+}
+
+const SENSITIVE_PREVIEW_KEY_PATTERN =
+    /(?:^at$|api[-_]?key|authorization|cookie|secret|token|atvalue|blvalue|fsid|uploadpushid|uploadclientpctx)/i;
+
+function redactPreviewUrl(value) {
+    try {
+        const url = new URL(value);
+        for (const key of [...url.searchParams.keys()]) {
+            if (/^(?:key|bl|f\.sid|at|token|auth)$/i.test(key)) {
+                url.searchParams.set(key, '[redacted]');
+            }
+        }
+        return url.toString();
+    } catch {
+        return value;
+    }
+}
+
+function sanitizePreviewString(value, key = '') {
+    if (SENSITIVE_PREVIEW_KEY_PATTERN.test(key)) return '[redacted]';
+    if (/^Bearer\s+/i.test(value)) return 'Bearer [redacted]';
+    if (/^data:([^;,]+)[;,]/i.test(value)) {
+        const mime = value.match(/^data:([^;,]+)/i)?.[1] || 'application/octet-stream';
+        return `[binary data URL omitted: ${mime}, ${value.length.toLocaleString()} characters]`;
+    }
+    if (/^https?:\/\//i.test(value)) return redactPreviewUrl(value);
+    return value;
+}
+
+function sanitizePreviewValue(value, key = '') {
+    if (typeof value === 'string') return sanitizePreviewString(value, key);
+    if (Array.isArray(value)) return value.map((entry) => sanitizePreviewValue(entry, key));
+    if (!value || typeof value !== 'object') return value;
+    return Object.fromEntries(
+        Object.entries(value).map(([entryKey, entryValue]) => [
+            entryKey,
+            sanitizePreviewValue(entryValue, entryKey),
+        ])
+    );
+}
+
+function describePreviewFiles(files) {
+    return (Array.isArray(files) ? files : []).map((file) => ({
+        name: file?.name || 'attachment',
+        type: file?.type || 'application/octet-stream',
+        delivery: file?.delivery || 'native',
+        dataCharacters: typeof file?.base64 === 'string' ? file.base64.length : 0,
+        textCharacters: typeof file?.textContent === 'string' ? file.textContent.length : 0,
+    }));
+}
+
+function countTextCharacters(value) {
+    if (typeof value === 'string') {
+        if (value.startsWith('[binary data URL omitted:')) return 0;
+        return value.length;
+    }
+    if (Array.isArray(value)) {
+        return value.reduce((total, entry) => total + countTextCharacters(entry), 0);
+    }
+    if (!value || typeof value !== 'object') return 0;
+    return Object.values(value).reduce((total, entry) => total + countTextCharacters(entry), 0);
+}
+
+function formatPreviewHistory(history) {
+    return (Array.isArray(history) ? history : []).map((message, index) => ({
+        index: index + 1,
+        role: message?.role === 'ai' ? 'assistant' : 'user',
+        kind: message?.kind || null,
+        text: String(message?.text || ''),
+        attachments: describePreviewFiles(message?.attachments),
+    }));
+}
+
+function extractProviderPayloadOptions(providerRequest = {}) {
+    const payload = providerRequest.payload;
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return providerRequest.options || {};
+    }
+    const contentKeys = new Set([
+        'contents',
+        'input',
+        'instructions',
+        'messages',
+        'model',
+        'system',
+        'systemInstruction',
+    ]);
+    return Object.fromEntries(Object.entries(payload).filter(([key]) => !contentKeys.has(key)));
+}
+
+function formatReadableAttachments(attachments) {
+    if (!Array.isArray(attachments) || attachments.length === 0) return '';
+    return attachments
+        .map(
+            (file) =>
+                `- ${file.name} (${file.type}, ${file.delivery}, data ${file.dataCharacters.toLocaleString()} chars, text ${file.textCharacters.toLocaleString()} chars)`
+        )
+        .join('\n');
+}
+
+function formatReadableSystemSection(section) {
+    if (Array.isArray(section.parts) && section.parts.length > 0) {
+        const parts = section.parts
+            .map((part) => `### ${part.label || part.kind || 'System'}\n${part.text || '[empty]'}`)
+            .join('\n\n');
+        return `## ${section.label}\n${parts}`;
+    }
+    return `## ${section.label}\n${section.text || '[empty]'}`;
+}
+
+function buildPreviewReadableText(preview) {
+    const zh = preview.locale === 'zh';
+    const labels = zh
+        ? {
+              route: '请求路线',
+              provider: '供应商',
+              model: '模型',
+              transport: '传输方式',
+              endpoint: '请求地址',
+              notApplicable: '不适用',
+              system: '系统指令',
+              history: '实际发送的对话历史',
+              current: '当前用户输入',
+              final: '文本附件转换后的本轮最终文本',
+              attachments: '附件',
+              options: '请求选项',
+              compression: '发送前的历史摘要压缩请求',
+              compressionSystem: '压缩系统指令',
+              compressionUser: '压缩输入',
+              empty: '空',
+          }
+        : {
+              route: 'Request route',
+              provider: 'Provider',
+              model: 'Model',
+              transport: 'Transport',
+              endpoint: 'Endpoint',
+              notApplicable: 'not applicable',
+              system: 'System instruction',
+              history: 'Conversation history sent',
+              current: 'Current user message',
+              final: 'Final current-turn text after local attachment conversion',
+              attachments: 'Attachments',
+              options: 'Request options',
+              compression: 'Preflight conversation-summary request',
+              compressionSystem: 'System',
+              compressionUser: 'User',
+              empty: 'empty',
+          };
+    const blocks = [];
+    blocks.push(
+        `# ${labels.route}\n${labels.provider}: ${preview.provider}\n${labels.model}: ${preview.model}\n${labels.transport}: ${preview.transport}\n${labels.endpoint}: ${preview.endpoint || `[${labels.notApplicable}]`}`
+    );
+
+    if (preview.systemSections.length > 0) {
+        preview.systemSections.forEach((section) => {
+            blocks.push(formatReadableSystemSection(section));
+        });
+    } else if (preview.systemInstruction) {
+        blocks.push(`## ${labels.system}\n${preview.systemInstruction}`);
+    }
+
+    if (preview.history.length > 0) {
+        blocks.push(
+            `## ${labels.history}\n${preview.history
+                .map((message) => {
+                    const attachmentText = formatReadableAttachments(message.attachments);
+                    return [
+                        `### ${message.index}. ${message.role}`,
+                        message.text || `[${labels.empty}]`,
+                        attachmentText ? `Attachments:\n${attachmentText}` : '',
+                    ]
+                        .filter(Boolean)
+                        .join('\n\n');
+                })
+                .join('\n\n')}`
+        );
+    }
+
+    blocks.push(`## ${labels.current}\n${preview.currentUserMessage || `[${labels.empty}]`}`);
+    if (preview.finalUserPrompt && preview.finalUserPrompt !== preview.currentUserMessage) {
+        blocks.push(`## ${labels.final}\n${preview.finalUserPrompt}`);
+    }
+
+    if (preview.attachments.length > 0) {
+        blocks.push(`## ${labels.attachments}\n${formatReadableAttachments(preview.attachments)}`);
+    }
+
+    blocks.push(`## ${labels.options}\n${JSON.stringify(preview.options, null, 2)}`);
+
+    if (preview.compression) {
+        blocks.push(
+            `## ${labels.compression}\n${preview.compression.note}\n\n### ${labels.compressionSystem}\n${preview.compression.systemInstruction}\n\n### ${labels.compressionUser}\n${preview.compression.userPrompt}`
+        );
+    }
+
+    return blocks.join('\n\n');
+}
+
+function createPromptPreview({
+    request,
+    settings,
+    context,
+    systemSections,
+    providerRequest,
+    providerFiles,
+}) {
+    const sanitizedProviderRequest = sanitizePreviewValue(providerRequest);
+    const history = formatPreviewHistory(context.history);
+    const currentUserMessage = String(
+        request.originalUserText ?? request.historyPromptText ?? request.text ?? ''
+    );
+    const preview = {
+        generatedAt: new Date().toISOString(),
+        locale: String(request.uiLanguage || '')
+            .toLowerCase()
+            .startsWith('zh')
+            ? 'zh'
+            : 'en',
+        provider: settings.provider,
+        model: providerRequest.model || request.model || '',
+        transport: providerRequest.transport || 'unknown',
+        endpoint: sanitizedProviderRequest.url || '',
+        systemInstruction: context.systemInstruction || '',
+        systemSections: (Array.isArray(systemSections) ? systemSections : []).map((section) =>
+            sanitizePreviewValue(section)
+        ),
+        history,
+        currentUserMessage,
+        finalUserPrompt: String(request.text || ''),
+        attachments: describePreviewFiles(providerFiles),
+        compression: context.compression ? sanitizePreviewValue(context.compression) : null,
+        options: {
+            contextMode: settings.contextMode,
+            contextRecentTurns: settings.contextRecentTurns,
+            browserControl: request.enableBrowserControl === true,
+            pageContext: request.includePageContext === true,
+            mcpTools: request.enableMcpTools === true,
+            liveArtifacts: request.liveArtifactsEnabled === true,
+            webThinkingLevel: request.webThinkingLevel || settings.webThinkingLevel || null,
+            providerPayload: sanitizePreviewValue(extractProviderPayloadOptions(providerRequest)),
+        },
+        rawRequest: sanitizedProviderRequest,
+        warnings: [],
+    };
+    if (preview.compression) {
+        preview.warnings.push('compression-pending');
+    }
+    const textCharacters = countTextCharacters(
+        preview.rawRequest?.payload || preview.rawRequest?.body || preview.rawRequest
+    );
+    preview.counts = {
+        textCharacters,
+        estimatedTokens: Math.ceil(textCharacters / 4),
+        historyMessages: history.length,
+        attachments: preview.attachments.length,
+        pageContextCharacters:
+            preview.systemSections.find((section) => section.kind === 'page-context')?.text
+                ?.length || 0,
+    };
+    preview.readableText = buildPreviewReadableText(preview);
+    preview.rawJson = JSON.stringify(preview.rawRequest, null, 2);
+    return preview;
 }
 
 export class RequestDispatcher {
@@ -351,6 +637,168 @@ export class RequestDispatcher {
         }
     }
 
+    async preview(request, settings, files, systemSections = []) {
+        const history = await resolveRequestHistory(request, files);
+        const context = await prepareManagedContextPreview(request, settings, history);
+        let providerFiles = files;
+        let providerRequest;
+
+        if (settings.provider === 'official') {
+            if (!settings.apiKey) throw new Error('API Key is missing. Please check settings.');
+            const targetModel = selectConfiguredModel(
+                request.model,
+                settings.officialModel,
+                DEFAULT_OFFICIAL_MODEL
+            );
+            const capabilities = getAttachmentCapabilities('official', targetModel);
+            providerFiles = filterAttachmentsForCapabilities(files, capabilities);
+            providerRequest = buildOfficialRequest(
+                request.text,
+                context.systemInstruction,
+                context.history,
+                {
+                    baseUrl: settings.officialBaseUrl,
+                    apiKey: settings.apiKey,
+                    model: targetModel,
+                    configuredModels: settings.officialModel,
+                    officialUserParts: request.officialUserParts,
+                },
+                settings.thinkingLevel,
+                providerFiles,
+                settings.officialWebSearch === true
+            );
+        } else if (settings.provider === 'openai') {
+            const targetModel = selectConfiguredModel(request.model, settings.openaiModel, '', {
+                placeholderModels: [DEFAULT_OPENAI_MODEL],
+            });
+            const capabilities = getAttachmentCapabilities('openai', targetModel);
+            providerFiles = filterAttachmentsForCapabilities(files, capabilities);
+            const useResponsesApi = settings.openaiUseResponsesApi === true;
+            const webSearch = settings.openaiWebSearch === true;
+            if (webSearch) {
+                assertOpenAIWebSearchSupported(targetModel, settings.openaiThinkingLevel);
+                if (!useResponsesApi) {
+                    assertOpenAIChatWebSearchSupported(targetModel, settings.openaiBaseUrl);
+                }
+            }
+            providerRequest = buildOpenAIRequest(
+                request.text,
+                context.systemInstruction,
+                context.history,
+                {
+                    baseUrl: settings.openaiBaseUrl,
+                    apiKey: settings.openaiApiKey,
+                    model: targetModel,
+                    attachmentCapabilities: capabilities,
+                    reasoningEffort: settings.openaiThinkingLevel,
+                    useResponsesApi,
+                    webSearch,
+                },
+                providerFiles
+            );
+        } else if (isDedicatedApiProvider(settings.provider)) {
+            const provider = settings.provider;
+            const providerSettings = getDedicatedApiRuntimeSettings(settings, provider);
+            const providerConfig = getDedicatedApiProviderConfig(provider);
+            const targetModel = getSelectedDedicatedModel(request, providerSettings, provider);
+            const capabilities = getAttachmentCapabilities(provider, targetModel);
+            providerFiles = filterAttachmentsForCapabilities(files, capabilities);
+            if (!providerSettings?.apiKey) {
+                throw new Error('API Key is missing. Please check settings.');
+            }
+
+            if (providerConfig?.transport === 'anthropic-messages') {
+                providerRequest = buildAnthropicRequest(
+                    request.text,
+                    context.systemInstruction,
+                    context.history,
+                    {
+                        baseUrl: providerSettings.baseUrl,
+                        apiKey: providerSettings.apiKey,
+                        model: targetModel,
+                        thinkingLevel: providerSettings.thinkingLevel,
+                        attachmentCapabilities: capabilities,
+                    },
+                    providerFiles
+                );
+            } else {
+                const useResponsesApi = providerConfig?.transport === 'openai-responses';
+                const webSearch = useResponsesApi && providerSettings.webSearch === true;
+                const reasoningEffort = getDedicatedApiReasoningEffort(
+                    provider,
+                    providerSettings.thinkingLevel
+                );
+                if (webSearch) {
+                    assertOpenAIWebSearchSupported(targetModel, reasoningEffort);
+                }
+                providerRequest = buildOpenAIRequest(
+                    request.text,
+                    context.systemInstruction,
+                    context.history,
+                    {
+                        baseUrl: providerSettings.baseUrl,
+                        apiKey: providerSettings.apiKey,
+                        model: targetModel,
+                        attachmentCapabilities: capabilities,
+                        reasoningEffort,
+                        useResponsesApi,
+                        webSearch,
+                        chatPayload: createDedicatedApiChatPayload(provider, providerSettings),
+                        headers: getDedicatedApiHeaders(provider),
+                    },
+                    providerFiles
+                );
+                providerRequest.provider = provider;
+            }
+        } else {
+            const capabilities = getAttachmentCapabilities('web', request.model);
+            providerFiles = filterAttachmentsForCapabilities(files, capabilities);
+            let fullText = request.text;
+            if (request.systemInstruction) {
+                fullText = request.systemInstruction + '\n\nQuestion: ' + fullText;
+            }
+            fullText = buildWebPromptWithHistory(fullText, history, capabilities);
+            const configuredThinkingLevel = request.webThinkingLevel || settings.webThinkingLevel;
+            const webOptions = {
+                thinkingLevel: configuredThinkingLevel
+                    ? normalizeWebThinkingLevelForModel(request.model, configuredThinkingLevel)
+                    : undefined,
+                temporaryChat:
+                    request.webTemporaryChat === true || settings.webTemporaryChat === true,
+            };
+            const syntheticFileList = providerFiles.map((file) => [
+                ['[uploaded-file-url-redacted]'],
+                file?.name || 'attachment',
+            ]);
+            providerRequest = buildWebRequest(
+                fullText,
+                {
+                    atValue: '[redacted]',
+                    blValue: '[redacted]',
+                    fSid: '[redacted]',
+                    locale: 'en-US',
+                    authUser: '0',
+                },
+                request.model,
+                syntheticFileList,
+                webOptions,
+                {
+                    requestId: 'preview-request-id',
+                    requestNumber: '000000',
+                }
+            );
+        }
+
+        return createPromptPreview({
+            request,
+            settings,
+            context,
+            systemSections,
+            providerRequest,
+            providerFiles,
+        });
+    }
+
     async _handleOfficialRequest(request, settings, files, onUpdate, signal) {
         if (!settings.apiKey) throw new Error('API Key is missing. Please check settings.');
 
@@ -362,6 +810,9 @@ export class RequestDispatcher {
             signal,
             createContextStatusSender(request, settings)
         );
+
+        const attachmentCapabilities = getAttachmentCapabilities('official', request.model);
+        const providerFiles = filterAttachmentsForCapabilities(files, attachmentCapabilities);
 
         const response = await withProviderRetry(
             () =>
@@ -381,7 +832,7 @@ export class RequestDispatcher {
                         officialUserParts: request.officialUserParts,
                     },
                     settings.thinkingLevel,
-                    files,
+                    providerFiles,
                     settings.officialWebSearch === true,
                     signal,
                     onUpdate
@@ -402,10 +853,13 @@ export class RequestDispatcher {
             placeholderModels: [DEFAULT_OPENAI_MODEL],
         });
 
+        const attachmentCapabilities = getAttachmentCapabilities('openai', targetModel);
+        const providerFiles = filterAttachmentsForCapabilities(files, attachmentCapabilities);
         const config = {
             baseUrl: settings.openaiBaseUrl,
             apiKey: settings.openaiApiKey,
             model: targetModel,
+            attachmentCapabilities,
             reasoningEffort: settings.openaiThinkingLevel,
             useResponsesApi: settings.openaiUseResponsesApi === true,
             webSearch: settings.openaiWebSearch === true,
@@ -434,7 +888,7 @@ export class RequestDispatcher {
                     context.systemInstruction,
                     context.history,
                     config,
-                    files,
+                    providerFiles,
                     signal,
                     onUpdate
                 ),
@@ -451,6 +905,8 @@ export class RequestDispatcher {
         const providerSettings = getDedicatedApiRuntimeSettings(settings, provider);
         const providerConfig = getDedicatedApiProviderConfig(provider);
         const targetModel = getSelectedDedicatedModel(request, providerSettings, provider);
+        const attachmentCapabilities = getAttachmentCapabilities(provider, targetModel);
+        const providerFiles = filterAttachmentsForCapabilities(files, attachmentCapabilities);
 
         if (!providerSettings?.apiKey) {
             throw new Error('API Key is missing. Please check settings.');
@@ -477,8 +933,9 @@ export class RequestDispatcher {
                             apiKey: providerSettings.apiKey,
                             model: targetModel,
                             thinkingLevel: providerSettings.thinkingLevel,
+                            attachmentCapabilities,
                         },
-                        files,
+                        providerFiles,
                         signal,
                         onUpdate
                     ),
@@ -493,6 +950,7 @@ export class RequestDispatcher {
             baseUrl: providerSettings.baseUrl,
             apiKey: providerSettings.apiKey,
             model: targetModel,
+            attachmentCapabilities,
             reasoningEffort: getDedicatedApiReasoningEffort(
                 provider,
                 providerSettings.thinkingLevel
@@ -514,7 +972,7 @@ export class RequestDispatcher {
                     context.systemInstruction,
                     context.history,
                     config,
-                    files,
+                    providerFiles,
                     signal,
                     onUpdate
                 ),
@@ -534,14 +992,16 @@ export class RequestDispatcher {
             throw new Error('History editing is not supported for Gemini Web Client.');
         }
 
-        const history = await resolveRequestHistory(request, files);
+        const attachmentCapabilities = getAttachmentCapabilities('web', request.model);
+        const providerFiles = filterAttachmentsForCapabilities(files, attachmentCapabilities);
+        const history = await resolveRequestHistory(request, providerFiles);
 
         // Concatenate System Instruction for Web Client
         let fullText = request.text;
         if (request.systemInstruction) {
             fullText = request.systemInstruction + '\n\nQuestion: ' + fullText;
         }
-        fullText = buildWebPromptWithHistory(fullText, history);
+        fullText = buildWebPromptWithHistory(fullText, history, attachmentCapabilities);
         const configuredThinkingLevel = request.webThinkingLevel || settings.webThinkingLevel;
         const webOptions = {};
         if (configuredThinkingLevel) {
@@ -566,7 +1026,7 @@ export class RequestDispatcher {
                     fullText,
                     requestContext,
                     request.model,
-                    files,
+                    providerFiles,
                     signal,
                     onUpdate,
                 ];
@@ -591,7 +1051,7 @@ export class RequestDispatcher {
 
                 return createSuccessReply(
                     request,
-                    suppressWebImageEchoes(response, files, request),
+                    suppressWebImageEchoes(response, providerFiles, request),
                     {
                         sources: [],
                         context: null,

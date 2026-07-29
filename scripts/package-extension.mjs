@@ -379,12 +379,15 @@ async function main() {
     await ensurePackagedHtmlAssetReferences();
 
     const packageJson = JSON.parse(await readFile(path.join(rootDir, 'package.json'), 'utf8'));
+    const manifest = JSON.parse(await readFile(path.join(rootDir, 'manifest.json'), 'utf8'));
     await writeFile(
         path.join(packageDir, 'build-info.json'),
         JSON.stringify(
             {
                 name: packageJson.name,
-                version: packageJson.version,
+                version: manifest.version,
+                extensionVersion: manifest.version,
+                sourceVersion: packageJson.version,
                 builtAt: new Date().toISOString(),
             },
             null,

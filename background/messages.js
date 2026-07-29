@@ -1,6 +1,22 @@
 import { SessionMessageHandler } from './handlers/session/index.js';
 import { UIMessageHandler } from './handlers/ui.js';
 
+export function forwardPageContextInvalidation(request, sender) {
+    if (request?.action !== 'CONTENT_PAGE_CONTEXT_INVALIDATED') return false;
+
+    const tabId = Number.isInteger(sender?.tab?.id) ? sender.tab.id : null;
+    chrome.runtime
+        .sendMessage({
+            action: 'PAGE_CONTEXT_INVALIDATED',
+            adapter: request.adapter || null,
+            conversationId: request.conversationId || null,
+            reason: request.reason || null,
+            tabId,
+        })
+        .catch(() => {});
+    return true;
+}
+
 /**
  * Sets up the global runtime message listener.
  * @param {GeminiSessionManager} sessionManager
@@ -36,11 +52,28 @@ export function setupMessageListener(
     // so the upstream provider fetch does not keep streaming into a dead tab.
     chrome.tabs.onRemoved.addListener((tabId) => {
         sessionHandler.cancelQuickAskForTab(tabId);
+        sessionHandler.cancelSidePanelRun(tabId);
     });
 
     chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+        if (forwardPageContextInvalidation(request, sender)) {
+            sendResponse({ status: 'forwarded' });
+            return false;
+        }
+
         if (request.action === 'GET_LOGS') {
-            sendResponse({ logs: logManager.getLogs() });
+            logManager
+                .getExportSnapshot()
+                .then((snapshot) => sendResponse(snapshot))
+                .catch((error) =>
+                    sendResponse({
+                        logs: [],
+                        diagnostics: {
+                            exportedAt: new Date().toISOString(),
+                            exportError: error?.message || String(error),
+                        },
+                    })
+                );
             return true;
         }
 

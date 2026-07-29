@@ -326,14 +326,17 @@ describe('PromptHandler concurrency', () => {
                 expect(sendResponse).toHaveBeenCalledWith({ status: 'completed' })
             );
             expect(sessionManager.handleSendPrompt).not.toHaveBeenCalled();
-            expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
-                action: 'GEMINI_REPLY',
-                sessionId: 'session-1',
-                text: 'Error: Could not save edited session before sending prompt.',
-                status: 'error',
-                errorKind: 'unknown',
-                retryable: false,
-            });
+            expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    action: 'GEMINI_REPLY',
+                    source: 'sidepanel',
+                    sessionId: 'session-1',
+                    text: 'Error: Could not save edited session before sending prompt.',
+                    status: 'error',
+                    errorKind: 'unknown',
+                    retryable: false,
+                })
+            );
         } finally {
             errorSpy.mockRestore();
         }

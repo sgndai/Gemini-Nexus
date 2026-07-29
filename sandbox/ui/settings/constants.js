@@ -77,6 +77,7 @@ export const DOM_IDS = {
     SHORTCUT_BROWSER_CONTROL: 'shortcut-browser-control',
     SHORTCUT_OCR_CAPTURE: 'shortcut-ocr-capture',
     DOWNLOAD_LOGS: 'download-logs',
+    DOWNLOAD_LOGS_STATUS: 'download-logs-status',
     EXPORT_HISTORY_DATA: 'export-history-data',
     IMPORT_HISTORY_DATA: 'import-history-data',
     IMPORT_HISTORY_FILE: 'import-history-file',

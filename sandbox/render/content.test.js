@@ -37,6 +37,7 @@ vi.mock('../core/i18n.js', () => ({
             toolBadgeRunning: 'Running',
             toolBadgeCancelled: 'Cancelled',
             toolFallbackName: 'tool',
+            liveArtifactGenerating: 'Generating artifact...',
         })[key] || key,
 }));
 
@@ -117,5 +118,53 @@ describe('renderContent tool disclosure', () => {
 
         expect(searchDiv.querySelector('.tool-disclosure-icon')?.dataset.toolIcon).toBe('search');
         expect(unknownDiv.querySelector('.tool-disclosure-icon')?.dataset.toolIcon).toBe('tool');
+    });
+});
+
+describe('renderContent Live Artifacts streaming', () => {
+    it('keeps one stable placeholder while a Live Artifact is streaming', async () => {
+        const { cleanupLiveArtifacts, enhanceLiveArtifacts } = await import('./artifacts.js');
+        vi.clearAllMocks();
+        const contentDiv = document.createElement('div');
+
+        renderContent(contentDiv, '```html\n<div>Par', 'ai', {
+            liveArtifactsEnabled: true,
+            isStreaming: true,
+        });
+        const firstPlaceholder = contentDiv.querySelector('.live-artifact-streaming-placeholder');
+
+        renderContent(contentDiv, '```html\n<div>Partial</div>', 'ai', {
+            liveArtifactsEnabled: true,
+            isStreaming: true,
+        });
+
+        expect(contentDiv.querySelector('.live-artifact-streaming-placeholder')).toBe(
+            firstPlaceholder
+        );
+        expect(contentDiv.querySelector('iframe')).toBeNull();
+        expect(cleanupLiveArtifacts).toHaveBeenCalledTimes(1);
+        expect(enhanceLiveArtifacts).not.toHaveBeenCalled();
+    });
+
+    it('renders the final Live Artifact after streaming completes', async () => {
+        const { enhanceLiveArtifacts } = await import('./artifacts.js');
+        vi.clearAllMocks();
+        const contentDiv = document.createElement('div');
+
+        renderContent(contentDiv, '```html\n<div>Partial</div>', 'ai', {
+            liveArtifactsEnabled: true,
+            isStreaming: true,
+        });
+        renderContent(contentDiv, '```html\n<div>Complete</div>\n```', 'ai', {
+            liveArtifactsEnabled: true,
+            isStreaming: false,
+            isFinal: true,
+        });
+
+        expect(contentDiv.querySelector('.live-artifact-streaming-placeholder')).toBeNull();
+        expect(enhanceLiveArtifacts).toHaveBeenCalledWith(
+            contentDiv,
+            expect.objectContaining({ allowHtmlCodeBlocks: true })
+        );
     });
 });

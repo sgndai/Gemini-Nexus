@@ -10,10 +10,16 @@ describe('project runtime config', () => {
         const changelog = await readProjectFile('CHANGELOG.md');
         const firstHeading = changelog.split('\n').find((line) => line.startsWith('## '));
 
-        expect(manifest.version).toBe(packageJson.version);
+        const versionParts = manifest.version.split('.');
+        const sourceVersion = `${versionParts.slice(0, 3).join('.')}-custom.${versionParts[3]}`;
+
+        expect(versionParts).toHaveLength(4);
+        expect(versionParts.every((part) => /^\d+$/.test(part))).toBe(true);
+        expect(manifest.version_name).toBe(manifest.version);
+        expect(packageJson.version).toBe(sourceVersion);
         expect(packageLock.version).toBe(packageJson.version);
         expect(packageLock.packages[''].version).toBe(packageJson.version);
-        expect(firstHeading).toContain(`v${packageJson.version}`);
+        expect(firstHeading).toContain(`v${manifest.version}`);
     });
 
     it('keeps type checking strict while allowing incremental JS migration', async () => {

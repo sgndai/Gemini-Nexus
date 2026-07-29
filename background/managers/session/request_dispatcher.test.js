@@ -9,18 +9,35 @@ import { RequestDispatcher } from './request_dispatcher.js';
 
 vi.mock('../../../services/providers/official.js', () => ({
     sendOfficialMessage: vi.fn(),
+    buildOfficialRequest: vi.fn((prompt, systemInstruction, history, config, _thinking, files) => ({
+        provider: 'official',
+        transport: 'gemini-generate-content',
+        model: config.model,
+        method: 'POST',
+        url: `https://api.example.test/models/${config.model}?key=${config.apiKey}`,
+        headers: { 'x-goog-api-key': config.apiKey },
+        payload: {
+            systemInstruction,
+            history,
+            prompt,
+            files,
+        },
+    })),
 }));
 
 vi.mock('../../../services/providers/openai_compatible.js', () => ({
     sendOpenAIMessage: vi.fn(),
+    buildOpenAIRequest: vi.fn(),
 }));
 
 vi.mock('../../../services/providers/anthropic.js', () => ({
     sendAnthropicMessage: vi.fn(),
+    buildAnthropicRequest: vi.fn(),
 }));
 
 vi.mock('../../../services/providers/web.js', () => ({
     sendWebMessage: vi.fn(),
+    buildWebRequest: vi.fn(),
 }));
 
 vi.mock('./history_store.js', () => ({
@@ -31,6 +48,11 @@ vi.mock('./context_manager.js', () => ({
     prepareManagedContext: vi.fn(async () => ({
         history: [],
         systemInstruction: 'system',
+    })),
+    prepareManagedContextPreview: vi.fn(async (request, _settings, history) => ({
+        history,
+        systemInstruction: request.systemInstruction || '',
+        compression: null,
     })),
 }));
 
@@ -200,7 +222,13 @@ describe('RequestDispatcher response mapping', () => {
                 baseUrl: 'https://api.x.ai/v1',
                 model: 'grok-4.3',
             }),
-            files,
+            [
+                {
+                    base64: 'data:image/png;base64,iVBORw0KGgoAAA',
+                    type: 'image/png',
+                    name: 'capture.bin',
+                },
+            ],
             null,
             expect.any(Function)
         );
@@ -1314,6 +1342,105 @@ describe('RequestDispatcher response mapping', () => {
         expect(prompt).toContain('Current user message:\n继续');
     });
 
+    it('omits the optimistic current row when a text file was converted into prompt text', async () => {
+        const storedAttachment = {
+            base64: 'data:text/plain;base64,YWxwaGE=',
+            type: 'text/plain',
+            name: 'notes.txt',
+            delivery: 'text',
+            textContent: 'alpha',
+        };
+        getHistory.mockResolvedValue([
+            {
+                role: 'user',
+                text: 'Review notes',
+                attachments: [storedAttachment],
+            },
+        ]);
+        sendOpenAIMessage.mockResolvedValue({
+            text: 'done',
+            thoughts: null,
+            sources: [],
+            images: [],
+        });
+        const dispatcher = new RequestDispatcher({});
+
+        await dispatcher.dispatch(
+            {
+                text: 'Review notes\n\n[Attached text file: notes.txt]\n```text\nalpha\n```',
+                historyPromptText: 'Review notes',
+                historyFiles: [storedAttachment],
+                model: 'openai_custom',
+                sessionId: 'session-text-file',
+            },
+            {
+                provider: 'openai',
+                openaiBaseUrl: 'https://api.example.test',
+                openaiApiKey: 'key',
+                openaiModel: 'openai_custom',
+            },
+            [],
+            vi.fn(),
+            null
+        );
+
+        expect(prepareManagedContext).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            [],
+            null,
+            expect.any(Function)
+        );
+    });
+
+    it('filters image attachments before dispatching to a text-only dedicated model', async () => {
+        sendOpenAIMessage.mockResolvedValue({
+            text: 'text only',
+            thoughts: null,
+            sources: [],
+            images: [],
+        });
+        const dispatcher = new RequestDispatcher({});
+        const files = [
+            {
+                base64: 'data:image/png;base64,AAAA',
+                type: 'image/png',
+                name: 'diagram.png',
+            },
+        ];
+
+        await dispatcher.dispatch(
+            { text: 'Continue without image', model: 'deepseek-chat', sessionId: null },
+            {
+                provider: 'deepseek',
+                dedicatedApiProviders: {
+                    deepseek: {
+                        baseUrl: 'https://api.deepseek.com',
+                        apiKey: 'key',
+                        model: 'deepseek-chat',
+                        selectedModel: 'deepseek-chat',
+                    },
+                },
+            },
+            files,
+            vi.fn(),
+            null
+        );
+
+        expect(sendOpenAIMessage).toHaveBeenCalledWith(
+            'Continue without image',
+            'system',
+            [],
+            expect.objectContaining({
+                model: 'deepseek-chat',
+                attachmentCapabilities: expect.objectContaining({ imageInput: false }),
+            }),
+            [],
+            null,
+            expect.any(Function)
+        );
+    });
+
     it('omits the current user history row when the current request has non-image attachments', async () => {
         getHistory.mockResolvedValue([
             {
@@ -1532,5 +1659,48 @@ describe('RequestDispatcher response mapping', () => {
         ).rejects.toThrow('API Error (400): Bad Request');
 
         expect(sendOfficialMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('builds a readable, redacted preview from the same provider request pipeline', async () => {
+        const dispatcher = new RequestDispatcher({});
+        const preview = await dispatcher.preview(
+            {
+                text: 'Current user message',
+                originalUserText: 'Current user message',
+                systemInstruction: 'Preset instruction\n\nFrozen page content',
+                model: 'gemini-test',
+                historyOverride: [{ role: 'user', text: 'Earlier turn' }],
+                includePageContext: true,
+                contextMode: 'summary',
+                contextRecentTurns: 10,
+            },
+            {
+                provider: 'official',
+                apiKey: 'super-secret-key',
+                officialBaseUrl: 'https://api.example.test',
+                officialModel: 'gemini-test',
+                contextMode: 'summary',
+                contextRecentTurns: 10,
+            },
+            [
+                {
+                    name: 'capture.png',
+                    type: 'image/png',
+                    base64: 'data:image/png;base64,AAAA',
+                },
+            ],
+            [
+                { kind: 'system', label: 'Preset', text: 'Preset instruction' },
+                { kind: 'page-context', label: 'Page', text: 'Frozen page content' },
+            ]
+        );
+
+        expect(preview.readableText).toContain('Frozen page content');
+        expect(preview.readableText).toContain('Earlier turn');
+        expect(preview.readableText).toContain('Current user message');
+        expect(preview.rawJson).not.toContain('super-secret-key');
+        expect(preview.rawJson).not.toContain('data:image/png;base64,AAAA');
+        expect(preview.rawRequest.headers['x-goog-api-key']).toBe('[redacted]');
+        expect(preview.counts.pageContextCharacters).toBe('Frozen page content'.length);
     });
 });

@@ -6,12 +6,14 @@ import { downloadFile, downloadText } from './downloads.js';
 
 describe('sidepanel downloads', () => {
     beforeEach(() => {
+        vi.useFakeTimers();
         document.body.innerHTML = '';
         URL.createObjectURL = vi.fn(() => 'blob:logs');
         URL.revokeObjectURL = vi.fn();
     });
 
     afterEach(() => {
+        vi.useRealTimers();
         vi.restoreAllMocks();
         delete URL.createObjectURL;
         delete URL.revokeObjectURL;
@@ -40,12 +42,15 @@ describe('sidepanel downloads', () => {
         expect(document.body.querySelectorAll('a')).toHaveLength(0);
     });
 
-    it('uses a custom content type for text downloads', () => {
+    it('uses a custom content type and delays object URL cleanup after success', () => {
         vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
-        downloadText('{"ok":true}', 'chat.json', 'application/json');
+        expect(downloadText('{"ok":true}', 'chat.json', 'application/json')).toBe('chat.json');
 
         expect(URL.createObjectURL.mock.calls[0][0].type).toBe('application/json');
+        expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+
+        vi.advanceTimersByTime(60000);
         expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:logs');
     });
 });

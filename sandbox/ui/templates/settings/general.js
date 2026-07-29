@@ -54,9 +54,10 @@ export const GeneralSettingsTemplate = `
 
         <div class="setting-panel">
             <div class="setting-panel-header">
-                <h5 data-i18n="contextManagement">Context Management</h5>
+                <h5 data-i18n="contextManagement">Conversation Memory</h5>
             </div>
             <div class="setting-panel-grid settings-section-offset">
+                <p class="setting-panel-note setting-panel-grid-span" data-i18n="contextMemoryScopeNote">Controls prior Gemini Nexus chat history only. Current webpage source is configured separately.</p>
                 <label class="setting-field">
                     <span class="setting-field-label"><span data-i18n="contextMode">Mode</span>${createSettingsHelpButton('contextModeDesc')}</span>
                     <select id="context-mode-select" class="settings-input settings-select">
@@ -69,6 +70,7 @@ export const GeneralSettingsTemplate = `
                     <input type="number" id="context-recent-turns-input" class="settings-input" min="1" max="50">
                 </div>
             </div>
+            <p class="setting-panel-note settings-section-offset" data-i18n="contextWebProviderNote">Gemini Web does not apply API history compression or recent-turn trimming.</p>
         </div>
 
         <div class="setting-panel">

@@ -336,6 +336,9 @@ export async function persistToolOutputMessages({
 
         await sendRuntimeMessage({
             action: 'TOOL_OUTPUT_MESSAGE',
+            source: request.source || 'sidepanel',
+            tabId: request.sidePanelTabId ?? request.tabId ?? null,
+            requestId: request.requestId || null,
             sessionId: request.sessionId,
             toolName: toolResultEntry.toolName,
             text: toolResultEntry.output,

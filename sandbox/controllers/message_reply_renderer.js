@@ -125,6 +125,9 @@ export function renderGeminiReply(handler, session, request) {
             isError: request.status === 'error',
             errorKind: request.status === 'error' ? request.errorKind : undefined,
             retryable: request.status === 'error' ? request.retryable : undefined,
+            liveArtifactsEnabled: request.liveArtifactsEnabled === true,
+            autoScroll: false,
         }
     );
+    handler.ui.followStreamingContent();
 }

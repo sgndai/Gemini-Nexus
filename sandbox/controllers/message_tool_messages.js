@@ -79,9 +79,10 @@ export function handleToolOutputMessage(handler, request) {
             callIndex: request.callIndex,
             callCount: request.callCount,
             toolOutputKey: renderedKey,
+            autoScroll: false,
         }
     );
-    handler.ui.scrollToBottom();
+    handler.ui.followStreamingContent();
 }
 
 export function handleToolCallStatusMessage(handler, request) {
@@ -112,7 +113,7 @@ export function handleToolCallStatusMessage(handler, request) {
             callCount: request.callCount,
             isCollapsed: true,
         });
-        handler.ui.scrollToBottom();
+        handler.ui.followStreamingContent();
         return;
     }
 
@@ -136,9 +137,10 @@ export function handleToolCallStatusMessage(handler, request) {
             callCount: request.callCount,
             toolStatusKey: statusKey,
             isCollapsed: true,
+            autoScroll: false,
         }
     );
 
-    handler.ui.scrollToBottom();
+    handler.ui.followStreamingContent();
     return controller;
 }

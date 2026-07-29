@@ -76,6 +76,7 @@ describe('history_manager', () => {
                 generatedImages: [{ url: 'https://lh3.googleusercontent.com/generated' }],
                 thoughtSignature: undefined,
                 officialContent: null,
+                liveArtifactsEnabled: false,
                 suppressCopy: false,
             },
         ]);
@@ -185,6 +186,7 @@ describe('history_manager', () => {
             generatedImages: [{ url: 'https://lh3.googleusercontent.com/generated' }],
             thoughtSignature: undefined,
             officialContent: null,
+            liveArtifactsEnabled: false,
             suppressCopy: false,
         });
         expect(chrome.storage.local.set).toHaveBeenCalledWith({

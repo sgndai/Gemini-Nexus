@@ -29,6 +29,10 @@ export class SessionFlowController {
     enterDraft() {
         this.app.messageHandler.resetStream();
         this.sessionManager.enterDraft();
+        this.app.draftSystemPromptPresetId = null;
+        this.app.draftChatRoute = this.app.getDefaultChatRoute?.() || null;
+        this.app.syncSystemPromptPresetUi?.();
+        this.app.syncChatRouteUi?.(this.app.draftChatRoute);
         this.app.boundSessionId = null;
         this.app.saveCurrentTabSessionBinding(null);
         sendToBackground({ action: 'RESET_CONTEXT' });
@@ -46,6 +50,20 @@ export class SessionFlowController {
 
         const session = this.sessionManager.getCurrentSession();
         if (!session) return;
+        if (!this.app.normalizeChatRoute?.(session.route)) {
+            session.route = this.app.getDefaultChatRoute?.() || null;
+            if (session.route && Array.isArray(session.messages) && session.messages.length > 0) {
+                saveSessionsToStorage(this.sessionManager.getPersistableSessions(), {
+                    type: 'updateSessionMetadata',
+                    sessionId: session.id,
+                    fields: ['route'],
+                });
+            }
+        }
+        this.app.draftSystemPromptPresetId = null;
+        this.app.draftChatRoute = null;
+        this.app.syncSystemPromptPresetUi?.();
+        this.app.syncChatRouteUi?.(session.route || this.app.getDefaultChatRoute?.());
 
         this.ui.clearChatHistory();
         const compressionNoticeIndex = this.getCompressionNoticeIndex(session);
@@ -78,9 +96,11 @@ export class SessionFlowController {
                     toolStartedAt: message.toolStartedAt,
                     toolCompletedAt: message.toolCompletedAt,
                     suppressCopy: message.suppressCopy === true,
+                    liveArtifactsEnabled: message.liveArtifactsEnabled === true,
                     isCollapsed: true,
                     thoughtsDurationSeconds: message.thoughtsDurationSeconds,
                     autoScroll: false,
+                    sessionMessageIndex: index,
                     onEdit:
                         message.role === 'user' && this.getMessageKind(message) !== 'tool-output'
                             ? this.app.prompt.getMessageEditOptions(index).onEdit
@@ -110,6 +130,7 @@ export class SessionFlowController {
                 sendToBackground({
                     action: 'SET_CONTEXT',
                     context: session.context,
+                    provider: this.app.getSelectedProvider(),
                     model: this.app.getSelectedModel(),
                 });
             } else {
@@ -118,7 +139,9 @@ export class SessionFlowController {
         }
 
         this.refreshHistoryUI();
-        this.ui.resetInput();
+        if (options.preserveInputDraft !== true) {
+            this.ui.resetInput();
+        }
     }
 
     refreshHistoryUI() {
@@ -146,6 +169,10 @@ export class SessionFlowController {
                 generatingSessionId: this.app.generatingSessionId,
             }
         );
+        this.ui.renderConversationOutline?.(this.sessionManager.getCurrentSession(), {
+            isGenerating: this.app.isGenerating,
+            generatingSessionId: this.app.generatingSessionId,
+        });
     }
 
     shouldSkipRestoredMessage(message) {

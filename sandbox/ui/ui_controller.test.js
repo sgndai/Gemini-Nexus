@@ -48,3 +48,62 @@ describe('UIController host context', () => {
         expect(btn.getAttribute('aria-pressed')).toBe('false');
     });
 });
+
+describe('UIController cross-provider model routes', () => {
+    it('stores provider and model separately on native options and restores the session route', () => {
+        const controller = Object.create(UIController.prototype);
+        controller.modelSelect = document.createElement('select');
+        controller.resizeModelSelect = vi.fn();
+        controller.updateWebThinkingToggle = vi.fn();
+
+        const selected = controller.updateModelList(
+            {
+                provider: 'web',
+                selectedModel: 'fbb127bbb056c959',
+                officialModel: 'gemini-official-a',
+                apiKey: 'key',
+                openaiBaseUrl: '',
+                dedicatedApiProviders: {},
+            },
+            { provider: 'official', model: 'gemini-official-a' }
+        );
+
+        const option = controller.modelSelect.selectedOptions[0];
+        expect(selected).toEqual({ provider: 'official', model: 'gemini-official-a' });
+        expect(option.value).toBe('gemini-official-a');
+        expect(option.dataset.provider).toBe('official');
+        expect(option.dataset.model).toBe('gemini-official-a');
+        expect(controller.updateWebThinkingToggle).toHaveBeenCalledWith(expect.any(Object), {
+            provider: 'official',
+            model: 'gemini-official-a',
+        });
+    });
+
+    it('removes deleted models and immediately falls back within the same provider', () => {
+        const controller = Object.create(UIController.prototype);
+        controller.modelSelect = document.createElement('select');
+        controller.resizeModelSelect = vi.fn();
+        controller.updateWebThinkingToggle = vi.fn();
+
+        const selected = controller.updateModelList(
+            {
+                provider: 'web',
+                selectedModel: 'fbb127bbb056c959',
+                apiKey: '',
+                openaiBaseUrl: 'https://example.test/v1',
+                openaiModel: 'remaining-model',
+                openaiSelectedModel: 'remaining-model',
+                dedicatedApiProviders: {},
+            },
+            { provider: 'openai', model: 'deleted-model' }
+        );
+
+        expect(selected).toEqual({ provider: 'openai', model: 'remaining-model' });
+        expect(
+            [...controller.modelSelect.options].some(
+                (option) => option.dataset.model === 'deleted-model'
+            )
+        ).toBe(false);
+        expect(controller.modelSelect.selectedOptions[0].dataset.model).toBe('remaining-model');
+    });
+});

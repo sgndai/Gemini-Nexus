@@ -186,3 +186,15 @@ describe('appendMessage copy button', () => {
         expect(secondUser.div.classList.contains('msg-grouped')).toBe(true);
     });
 });
+
+describe('appendMessage session anchors', () => {
+    it('stores the source session message index on the rendered row', () => {
+        const container = document.createElement('div');
+        const controller = appendMessage(container, 'Question', 'user', null, null, null, {
+            sessionMessageIndex: 7,
+            autoScroll: false,
+        });
+
+        expect(controller.div.dataset.sessionMessageIndex).toBe('7');
+    });
+});

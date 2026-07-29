@@ -6,9 +6,19 @@ const FORWARDED_RESPONSE_ACTIONS = new Set([
     'MCP_TEST_CONNECTION',
     'MCP_LIST_TOOLS',
     'GET_PROVIDER_MODELS',
+    'PREVIEW_PROMPT',
 ]);
 
 const HOST_ROUTED_ACTIONS = new Set(['GET_OPEN_TABS', 'SWITCH_TAB']);
+
+const SIDE_PANEL_SCOPED_ACTIONS = new Set([
+    'GEMINI_STREAM_UPDATE',
+    'GEMINI_REPLY',
+    'GEMINI_CONTEXT_STATUS',
+    'TOOL_CALL_STATUS_MESSAGE',
+    'TOOL_OUTPUT_MESSAGE',
+    'AGENT_INTERMEDIATE_MESSAGE',
+]);
 
 function getErrorMessage(error, fallback = 'Background request failed') {
     return error?.message || error || fallback;
@@ -70,10 +80,15 @@ function postBrowserControlToggleResult(bridge, payload, response = {}) {
 }
 
 export function isMessageForCurrentTab(state, message) {
-    if (!message || !Object.prototype.hasOwnProperty.call(message, 'tabId')) {
-        return true;
+    if (!message || typeof message !== 'object') return false;
+
+    if (SIDE_PANEL_SCOPED_ACTIONS.has(message.action)) {
+        if (message.source !== 'sidepanel') return false;
+        if (!Number.isInteger(message.tabId)) return false;
+        return message.tabId === getMessageTargetTabId(state);
     }
 
+    if (!Object.prototype.hasOwnProperty.call(message, 'tabId')) return true;
     const messageTargetTabId = getMessageTargetTabId(state);
     return message.tabId == null || message.tabId === messageTargetTabId;
 }

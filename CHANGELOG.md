@@ -1,5 +1,106 @@
 # Changelog
 
+## v5.1.0.3 - 2026-07-30
+
+### Task 15: Unified More menu and toolbar editor
+
+- Replaced separate composer-menu handlers with one hierarchical menu controller shared by More, Presets, and Capture.
+- Preset and Capture submenus now work from both the primary toolbar and More, flip around viewport edges, and close one level at a time with Escape.
+- Added a shared tool registry so the primary toolbar, More, and the toolbar editor use the same labels, icons, group metadata, and availability state.
+- Restored the Browser Control icon when Control is placed in More or shown in the toolbar editor.
+- Made Capture a movable tool group and added editor controls for enabling and ordering OCR, screenshot translation, and image-question actions.
+
+### Task 14: Responsive composer and toolbar
+
+- The composer now follows the available side-panel content width instead of stopping at a fixed maximum width.
+- Low-priority tools move into More when the primary toolbar runs out of space and return automatically when space is restored.
+- Attachment, Page, More, and Send retain protected clickable areas; Control and the active preset are preferred over secondary tools.
+- User toolbar placement remains canonical: tools explicitly stored in More are never promoted automatically.
+- Long preset names use a responsive width cap with ellipsis instead of colliding with adjacent actions.
+
+### Task 13: Provider-aware conversation memory
+
+- Unified provider, model, conversation-memory, and page-context changes through one live diagnostics refresh path.
+- Gemini Web now explains that webpage history is managed by Gemini Web and disables API-only memory controls while preserving source-range controls.
+- API providers immediately restore the effective summary-compression or recent-turn mode without closing the diagnostics modal.
+- Route, memory, and page-context changes invalidate reviewed request previews, while route-only redraws preserve unsaved source-range edits.
+
+### Task 12: Page-context diagnostics modal
+
+- Rebuilt page-context diagnostics as an opaque modal with a dedicated backdrop, fixed header and action bar, and one independently scrolling content region.
+- Added close-button, backdrop-click, and Escape dismissal with focus restoration and background-scroll locking.
+- Reopens active diagnostics from either the persistent source summary or the Page toolbar button; the modal keeps an explicit action for disabling page context.
+- Uses a full-screen drawer layout in narrow side panels and keeps the persistent composer status limited to the webpage source summary.
+
+### Task 11: Pre-send request preview
+
+- Added a pre-send readable preview showing system instructions, active preset, webpage context, managed conversation history, current user text, attachments, browser-control/MCP instructions, and request options.
+- Added a redacted provider-request JSON view for Gemini Official, Gemini Web, OpenAI-compatible, Anthropic, and dedicated providers.
+- Reused the production provider payload builders for preview generation and actual sending.
+- Sends from the preview modal reuse the reviewed page/tool/system snapshot and reject changed or expired previews.
+- Redacts API keys, authorization values, request tokens, cookies, and binary data URLs.
+
+### Task 16: Integrated regression and release
+
+- Promoted the completed Task 11-15 work to Chrome extension version `5.1.0.3` and npm source version `5.1.0-custom.3`.
+- Added one release-readiness check covering version alignment, request-preview integrity, source adapters, provider-aware diagnostics, responsive composer behavior, hierarchical menus, persistence contracts, and packaging inputs.
+- Added a strict Windows release builder that publishes no extension archive when formatting, regression, Vite, TypeScript, Knip, Vitest, or packaging verification fails.
+- Kept font binaries out of the distributed source archive and restored KaTeX/Highlight vendor assets from locked dependencies before checks and builds.
+- Split the Task 11-16 release notes from the historical `v5.1.0.2` checkpoint so each downloadable build has an unambiguous changelog entry.
+- Repaired the final Windows launcher for Windows PowerShell 5.1, persistent failure display, BOM UTF-8 logs, ANSI stripping, and reuse of previously installed Task 14/15 dependencies.
+
+## v5.1.0.2 - 2026-07-29
+
+### Diagnostics and context status
+
+- Kept page-context summaries visible while context remains enabled, added detailed ChatGPT extraction diagnostics, and repaired diagnostic-log downloads in both embedded and standalone settings pages.
+- Added explicit source-range status, long-source warnings, and separate controls for webpage source content versus Gemini Nexus conversation memory.
+
+### Input and request routing
+
+- Changed the composer shortcut to Ctrl+Enter / Command+Enter for sending while preserving Enter for new lines and IME safety.
+- Isolated side-panel and Quick Ask requests by tab, session, and request ID so concurrent tabs no longer cancel or receive each other's streams.
+- Added a functional provider-to-model picker with per-conversation routing, immediate settings synchronization, deleted-model fallback, and no stale placeholder routes.
+
+### Attachments and source adapters
+
+- Added provider-and-model attachment capabilities with visible, non-blocking degradation: unsupported images are ignored with feedback, local text files are injected with bounded fenced content, and unsupported PDFs are skipped explicitly.
+- Added a ChatGPT current-branch adapter with recent-10-round defaults, all/range/manual selection, user-only mode, structured Markdown, and snapshot reuse.
+- Added a LinuxDo / Discourse full-topic adapter that fetches all posts independently of scroll position and defaults to the first post plus the 30 most-liked replies, with additional post filters and reply-chain completion.
+
+### Conversation navigation
+
+- Added a current-conversation outline derived from real user turns, including click-to-jump, active-turn tracking, generating-state markers, and narrow-side-panel behavior.
+
+### Final validation and maintenance
+
+- Added a dependency-free final regression smoke check covering release metadata, runtime file coverage, imports, translations, attachment fallback, route fallback, source preferences, conversation outline generation, source adapters, and diagnostic redaction.
+- Fixed missing image-tool blacklist translations, removed obsolete translation keys, and taught the project i18n scanner to detect local `format()` translation calls.
+- Bumped the Chrome extension checkpoint version to `5.1.0.2` and the npm source version to `5.1.0-custom.2`.
+- Reconciled the final Windows Vitest run with the intended 54 px model-option hit target and made the native-logger executable-bit assertion platform-aware.
+- Reduced one-click validation logs by keeping Vitest output in its own UTF-8 file and producing a compact uploadable failure summary.
+- Recognize ChatGPT project and custom GPT conversation routes whose `/c/<conversation-id>` segment is nested under `/g/<project-or-gpt-id>/`.
+
+## v5.1.0.1 - 2026-07-28
+
+### Custom fixes
+
+- Preserved active generation state across service-worker wake-up events and isolated late replies by request ID.
+- Preserved unsent input drafts when the current session refreshes after an AI reply.
+- Locked streaming scroll follow immediately after any upward user scroll and resumed only after returning to the true bottom.
+- Deferred Live Artifacts iframe rendering until the final response to eliminate streaming flicker.
+
+### Custom features
+
+- Added persistent HTML source/render and code-wrap controls to ordinary code blocks.
+- Added a draggable composer tool layout and persistent System Instruction presets, including preset-plus-page-context sending with an empty input box.
+- Added a ChatGPT full-conversation page adapter based on the current backend conversation graph, with structured Markdown output and attachment hooks reserved for future uploads.
+
+### Maintenance
+
+- Set the Chrome extension version to `5.1.0.1` while keeping the npm package version SemVer-compatible as `5.1.0-custom.1`.
+- Added an upstream-update guide and a guarded PowerShell helper for replaying custom patch series onto future upstream tags.
+
 ## v5.1.0 - 2026-07-22
 
 ### Models

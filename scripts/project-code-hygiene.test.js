@@ -124,7 +124,11 @@ describe('project code hygiene', () => {
 
         expect(toolbarCoreStyles).not.toContain('loading-state');
         expect(toolbarCoreStyles).not.toMatch(/\.spinner\b/);
-        expect(settingsStyles).not.toContain('setting-panel-note');
+        const generalSettingsTemplate = await readProjectFile(
+            'sandbox/ui/templates/settings/general.js'
+        );
+        expect(settingsStyles).toContain('.setting-panel-note');
+        expect(generalSettingsTemplate).toContain('setting-panel-note');
     });
 
     it('does not keep retired content toolbar icon constants', async () => {
@@ -756,7 +760,8 @@ describe('project code hygiene', () => {
     it('uses descriptive restored model state names in boot messaging', async () => {
         const messaging = await readProjectFile('sandbox/boot/messaging.js');
 
-        expect(messaging).toContain('previousModelValue');
+        expect(messaging).toContain('syncChatRouteUi');
+        expect(messaging).not.toContain('previousModelValue');
         expect(messaging).not.toContain('const prev =');
     });
 

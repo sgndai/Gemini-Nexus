@@ -140,4 +140,26 @@ describe('AppMessageBridge settings restore', () => {
         expect(ui.settings.updateTextSelection).toHaveBeenCalledWith(false);
         errorSpy.mockRestore();
     });
+
+    it('restores the full provider/model route instead of applying a model-only value', () => {
+        const bridge = new AppMessageBridge();
+        const app = {
+            syncChatRouteUi: vi.fn(),
+            handleIncomingMessage: vi.fn(),
+        };
+        const ui = {
+            settings: {},
+            modelSelect: document.createElement('select'),
+        };
+        const resize = vi.fn();
+
+        bridge.setUI(ui);
+        bridge.setApp(app);
+        bridge.setResizeCallback(resize);
+        bridge.dispatch('RESTORE_MODEL', 'duplicate-model-id', {});
+
+        expect(app.syncChatRouteUi).toHaveBeenCalledTimes(1);
+        expect(resize).toHaveBeenCalledTimes(1);
+        expect(app.handleIncomingMessage).not.toHaveBeenCalled();
+    });
 });

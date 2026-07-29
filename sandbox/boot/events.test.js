@@ -37,14 +37,25 @@ function installFooterDom() {
         </div>
         <div class="model-select-wrapper">
             <select id="model-select" class="model-native-select">
-                <option value="a">Gemini A Preview</option>
-                <option value="b">Gemini B Preview</option>
+                <option value="a" data-provider="web" data-model="a" data-provider-label="Gemini Web" data-model-label="Gemini A Preview">Gemini A Preview</option>
+                <option value="b" data-provider="web" data-model="b" data-provider-label="Gemini Web" data-model-label="Gemini B Preview">Gemini B Preview</option>
             </select>
-            <button id="model-picker-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-picker-listbox">
-                <span class="model-picker-current"></span>
+            <button id="model-picker-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="model-picker-menu">
+                <span class="model-picker-current">
+                    <span class="model-picker-current-model"></span>
+                    <span class="model-picker-current-provider"></span>
+                </span>
             </button>
-            <div id="model-picker-menu" hidden>
-                <div id="model-picker-listbox" role="listbox"></div>
+            <button id="web-thinking-toggle" type="button"></button>
+            <div id="model-picker-menu" data-view="providers" hidden>
+                <section class="model-picker-provider-pane">
+                    <div id="model-picker-provider-list" role="listbox"></div>
+                </section>
+                <section class="model-picker-model-pane">
+                    <button id="model-picker-back" type="button"></button>
+                    <div id="model-picker-provider-title"></div>
+                    <div id="model-picker-listbox" role="listbox"></div>
+                </section>
             </div>
         </div>
         <textarea id="prompt"></textarea>
@@ -249,11 +260,13 @@ describe('app events', () => {
 
         bindAppEvents(app, ui);
         document.getElementById('model-picker-trigger').click();
-        document.querySelectorAll('.model-picker-option')[1].click();
+        document.getElementById('model-picker-model-1').click();
 
         expect(document.getElementById('model-select').value).toBe('b');
-        expect(app.handleModelChange).toHaveBeenCalledWith('b');
-        expect(document.querySelector('.model-picker-current').textContent).toBe('B');
+        expect(app.handleModelChange).toHaveBeenCalledWith('web', 'b');
+        expect(document.querySelector('.model-picker-current-model').textContent).toBe(
+            'Gemini B Preview'
+        );
     });
 
     it('toggles Live Artifacts mode from the tools row', () => {

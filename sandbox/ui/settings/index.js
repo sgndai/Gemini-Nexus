@@ -77,6 +77,10 @@ export class SettingsController {
             recentTurns: DEFAULT_CONTEXT_RECENT_TURNS,
         };
 
+        this.logDownloadTimer = null;
+        this.logDownloadRequestId = null;
+        this.runtimeDiagnostics = {};
+
         this.connectionData = {
             provider: DEFAULT_PROVIDER,
             useOfficialApi: false,
@@ -141,8 +145,12 @@ export class SettingsController {
 
         window.addEventListener('message', (messageEvent) => {
             const { action, payload } = messageEvent.data || {};
-            if (action === 'BACKGROUND_MESSAGE' && payload?.logs) {
-                this.saveLogFile(payload.logs);
+            if (action === 'BACKGROUND_MESSAGE' && Array.isArray(payload?.logs)) {
+                this.saveLogFile(payload.logs, payload.diagnostics || {});
+                return;
+            }
+            if (action === 'LOG_DOWNLOAD_RESULT') {
+                this.handleLogDownloadResult(payload);
                 return;
             }
             if (action === 'DATA_IMPORT_RESULT') {
@@ -248,6 +256,23 @@ export class SettingsController {
     }
 
     downloadLogs() {
+        if (this.logDownloadRequestId) return;
+        this.logDownloadRequestId = `logs_${Date.now()}`;
+        this.view.dataManagement?.setLogDownloadState?.({
+            text: t('logDownloadPreparing'),
+            kind: 'loading',
+            busy: true,
+        });
+        clearTimeout(this.logDownloadTimer);
+        this.logDownloadTimer = setTimeout(() => {
+            this.logDownloadTimer = null;
+            this.logDownloadRequestId = null;
+            this.view.dataManagement?.setLogDownloadState?.({
+                text: t('logDownloadTimeout'),
+                kind: 'error',
+                busy: false,
+            });
+        }, 15000);
         sendToBackground({ action: 'GET_LOGS' });
     }
 
@@ -284,25 +309,61 @@ export class SettingsController {
         }
     }
 
-    saveLogFile(logs) {
-        if (!logs || logs.length === 0) {
-            alert(t('noLogsToDownload'));
-            return;
-        }
+    saveLogFile(logs, backgroundDiagnostics = {}) {
+        const requestId = this.logDownloadRequestId || `logs_${Date.now()}`;
+        this.logDownloadRequestId = requestId;
+        const diagnostics = {
+            ...backgroundDiagnostics,
+            ...this.runtimeDiagnostics,
+        };
+        const text = formatLogDownloadText(Array.isArray(logs) ? logs : [], diagnostics);
 
-        const text = formatLogDownloadText(logs);
-
-        // Send to parent to handle download (Sandbox restriction workaround)
         window.parent.postMessage(
             {
                 action: 'DOWNLOAD_LOGS',
                 payload: {
                     text,
                     filename: `gemini-nexus-logs-${Date.now()}.txt`,
+                    requestId,
                 },
             },
             '*'
         );
+    }
+
+    handleLogDownloadResult(result = {}) {
+        if (
+            result.requestId &&
+            this.logDownloadRequestId &&
+            result.requestId !== this.logDownloadRequestId
+        ) {
+            return;
+        }
+        clearTimeout(this.logDownloadTimer);
+        this.logDownloadTimer = null;
+        this.logDownloadRequestId = null;
+        if (result.ok === true) {
+            this.view.dataManagement?.setLogDownloadState?.({
+                text: formatT('logDownloadSuccess', {
+                    filename: result.filename || 'gemini-nexus-logs.txt',
+                }),
+                kind: 'success',
+                busy: false,
+            });
+            return;
+        }
+        this.view.dataManagement?.setLogDownloadState?.({
+            text: formatT('logDownloadFailed', { error: result.error || 'Unknown error' }),
+            kind: 'error',
+            busy: false,
+        });
+    }
+
+    updateRuntimeDiagnostics(diagnostics = {}) {
+        this.runtimeDiagnostics = {
+            ...this.runtimeDiagnostics,
+            ...diagnostics,
+        };
     }
 
     // --- State Updates (From View or Storage) ---
@@ -386,6 +447,10 @@ export class SettingsController {
     }
 
     updateConnectionSettings(settings) {
+        this.logDownloadTimer = null;
+        this.logDownloadRequestId = null;
+        this.runtimeDiagnostics = {};
+
         this.connectionData = { ...this.connectionData, ...settings };
 
         if (!this.connectionData.provider) {

@@ -93,3 +93,40 @@ describe('LogManager sinks', () => {
         expect(reentryCount).toBe(1); // re-entrant add was dropped by the guard
     });
 });
+
+describe('LogManager export snapshot', () => {
+    it('waits for stored logs and preserves logs added during startup', async () => {
+        const previousChrome = globalThis.chrome;
+        globalThis.chrome = {
+            runtime: { getManifest: vi.fn(() => ({ version: '5.1.0.2' })) },
+            storage: {
+                local: {
+                    get: vi.fn(async () => ({
+                        gemini_nexus_logs: [
+                            { timestamp: 1, level: 'INFO', context: 'stored', message: 'old' },
+                        ],
+                    })),
+                    set: vi.fn(async () => {}),
+                },
+            },
+        };
+
+        try {
+            const manager = new LogManager();
+            manager._save = () => {};
+            manager.add({ timestamp: 2, level: 'INFO', context: 'live', message: 'new' });
+
+            const snapshot = await manager.getExportSnapshot();
+
+            expect(snapshot.logs.map((entry) => entry.context)).toEqual(['stored', 'live']);
+            expect(snapshot.diagnostics).toEqual(
+                expect.objectContaining({
+                    extensionVersion: '5.1.0.2',
+                    logCount: 2,
+                })
+            );
+        } finally {
+            globalThis.chrome = previousChrome;
+        }
+    });
+});

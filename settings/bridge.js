@@ -228,8 +228,40 @@ export class StandaloneSettingsBridge {
             case 'IMPORT_SETTINGS_DATA':
                 this.importSettingsData(payload);
                 return;
+            case 'DOWNLOAD_LOGS':
+                this.downloadLogs(payload);
+                return;
             default:
                 return;
+        }
+    }
+
+    downloadLogs(payload) {
+        const requestId = payload?.requestId || null;
+        try {
+            const filename = downloadText(
+                payload?.text || '',
+                payload?.filename || 'gemini-nexus-logs.txt'
+            );
+            window.postMessage(
+                {
+                    action: 'LOG_DOWNLOAD_RESULT',
+                    payload: { ok: true, filename, requestId },
+                },
+                '*'
+            );
+        } catch (error) {
+            window.postMessage(
+                {
+                    action: 'LOG_DOWNLOAD_RESULT',
+                    payload: {
+                        ok: false,
+                        error: error?.message || String(error),
+                        requestId,
+                    },
+                },
+                '*'
+            );
         }
     }
 
@@ -334,7 +366,7 @@ export class StandaloneSettingsBridge {
         } else if (response.action === 'PROVIDER_MODELS_RESULT') {
             this.controller.updateProviderModelsResult(response);
         } else if (response.logs) {
-            this.controller.saveLogFile(response.logs);
+            this.controller.saveLogFile(response.logs, response.diagnostics || {});
         }
     }
 }

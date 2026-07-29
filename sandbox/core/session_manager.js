@@ -11,7 +11,7 @@ export class SessionManager {
         this.currentSessionId = null;
     }
 
-    createSession() {
+    createSession(route = null) {
         const newId = generateUUID();
         const newSession = {
             id: newId,
@@ -19,6 +19,9 @@ export class SessionManager {
             timestamp: Date.now(),
             messages: [],
             context: null, // Gemini context IDs
+            ...(route?.provider && route?.model
+                ? { route: { provider: route.provider, model: route.model } }
+                : {}),
         };
         this.sessions.unshift(newSession);
         this.currentSessionId = newId;

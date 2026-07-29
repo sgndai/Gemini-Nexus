@@ -3,7 +3,12 @@ import { SidebarController } from './sidebar.js';
 import { SettingsController } from './settings/index.js';
 import { ViewerController } from './viewer.js';
 import { TabSelectorController } from './tab_selector.js';
-import { createModelOptions, getPreferredModel } from './model_options.js';
+import { RequestPreviewController } from './request_preview.js';
+import {
+    createModelOptions,
+    getDefaultChatRoute,
+    resolveAvailableChatRoute,
+} from './model_options.js';
 import { resizeSelectToSelectedOption } from './model_select_width.js';
 import { syncModelPicker } from './model_picker.js';
 import { syncWebThinkingToggle } from './web_thinking_toggle.js';
@@ -18,21 +23,26 @@ export class UIController {
 
         this.sidebar = new SidebarController(elements, {
             onOverlayClick: () => this.settings.close(),
+            onNavigateTurn: (messageIndex) => this.chat.scrollToSessionMessage(messageIndex),
         });
 
         this.settings = new SettingsController({
             onOpen: () => this.sidebar.close(),
             onSettingsChanged: (connectionSettings, meta = {}) => {
-                this.updateModelList(connectionSettings);
-                if (meta.providerChanged) {
-                    document.dispatchEvent(new CustomEvent('gemini-provider-changed'));
-                }
+                const requestedRoute = this.getSelectedModelRoute();
+                const selectedRoute = this.updateModelList(connectionSettings, requestedRoute);
+                document.dispatchEvent(
+                    new CustomEvent('gemini-model-options-changed', {
+                        detail: { connectionSettings, meta, requestedRoute, selectedRoute },
+                    })
+                );
             },
         });
 
         this.viewer = new ViewerController();
 
         this.tabSelector = new TabSelectorController();
+        this.requestPreview = new RequestPreviewController();
 
         this.inputFn = this.chat.inputFn;
         this.historyDiv = this.chat.historyDiv;
@@ -96,33 +106,44 @@ export class UIController {
         });
     }
 
-    updateModelList(settings) {
-        if (!this.modelSelect) return;
+    getSelectedModelRoute() {
+        const selectedOption = this.modelSelect?.selectedOptions?.[0];
+        const provider = selectedOption?.dataset?.provider || '';
+        const model = selectedOption?.dataset?.model || selectedOption?.value || '';
+        return provider && model ? { provider, model } : null;
+    }
 
-        const preferred = getPreferredModel(settings, this.modelSelect.value);
-        this.modelSelect.innerHTML = '';
+    updateModelList(settings, requestedRoute = null) {
+        if (!this.modelSelect) return null;
+
+        const previousRoute = this.getSelectedModelRoute();
+        const requested = requestedRoute || previousRoute || getDefaultChatRoute(settings);
+        const targetRoute = resolveAvailableChatRoute(settings, requested);
         const options = createModelOptions(settings);
+        this.modelSelect.innerHTML = '';
 
         options.forEach((option) => {
             const optionElement = document.createElement('option');
-            optionElement.value = option.value;
+            optionElement.value = option.model;
             optionElement.textContent = option.label;
+            optionElement.dataset.provider = option.provider;
+            optionElement.dataset.model = option.model;
+            optionElement.dataset.providerLabel = option.providerLabel;
+            optionElement.dataset.modelLabel = option.label;
             this.modelSelect.appendChild(optionElement);
         });
 
-        // Restore selection if valid, else default
-        const match = options.find((option) => option.value === preferred);
-        if (match) {
-            this.modelSelect.value = preferred;
-        } else {
-            if (options.length > 0) {
-                this.modelSelect.value = options[0].value;
-            }
-            this.modelSelect.dispatchEvent(new Event('change'));
-        }
+        const selectedIndex = options.findIndex(
+            (option) =>
+                option.provider === targetRoute?.provider && option.model === targetRoute?.model
+        );
+        this.modelSelect.selectedIndex =
+            selectedIndex >= 0 ? selectedIndex : options.length > 0 ? 0 : -1;
 
         this.resizeModelSelect();
-        this.updateWebThinkingToggle(settings);
+        const selectedRoute = this.getSelectedModelRoute();
+        this.updateWebThinkingToggle(settings, selectedRoute);
+        return selectedRoute;
     }
 
     resizeModelSelect() {
@@ -130,12 +151,44 @@ export class UIController {
         syncModelPicker(this.modelSelect);
     }
 
-    updateWebThinkingToggle(settings = this.settings?.connectionData || {}) {
-        syncWebThinkingToggle(this.webThinkingToggle, settings, this.modelSelect?.value);
+    updateWebThinkingToggle(
+        settings = this.settings?.connectionData || {},
+        route = this.getSelectedModelRoute()
+    ) {
+        const provider = route?.provider || settings.provider;
+        const model = route?.model || this.modelSelect?.value;
+        syncWebThinkingToggle(this.webThinkingToggle, { ...settings, provider }, model);
     }
 
     updateStatus(text) {
         this.chat.updateStatus(text);
+    }
+    showAttachmentFeedback(text, options) {
+        this.chat.showAttachmentFeedback(text, options);
+    }
+    clearAttachmentFeedback() {
+        this.chat.clearAttachmentFeedback();
+    }
+    setPageContextStatus(text, diagnostics) {
+        this.chat.setPageContextStatus(text, diagnostics);
+    }
+    clearPageContextStatus() {
+        this.chat.clearPageContextStatus();
+    }
+    setPageContextSelectionCallbacks(callbacks) {
+        this.chat.setPageContextSelectionCallbacks(callbacks);
+    }
+    openPageContextDiagnostics() {
+        return this.chat.openPageContextDiagnostics();
+    }
+    setRequestPreviewCallbacks(callbacks) {
+        this.requestPreview.setCallbacks(callbacks);
+    }
+    openRequestPreview() {
+        return this.requestPreview.open();
+    }
+    handleRequestPreviewResult(payload) {
+        this.requestPreview.handleResult(payload);
     }
     clearChatHistory() {
         this.chat.clear();
@@ -161,6 +214,10 @@ export class UIController {
 
     renderHistoryList(sessions, groups, currentId, callbacks, renderState) {
         this.sidebar.renderList(sessions, groups, currentId, callbacks, renderState);
+    }
+
+    renderConversationOutline(session, renderState) {
+        this.sidebar.renderConversationOutline(session, renderState);
     }
 
     updateShortcuts(payload) {

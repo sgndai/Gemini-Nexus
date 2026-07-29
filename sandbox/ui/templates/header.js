@@ -18,14 +18,30 @@ export const HeaderTemplate = `
                 <select id="model-select" class="model-native-select" data-i18n-title="modelSelectTooltip" title="Select Model (Tab to cycle)" aria-hidden="true" tabindex="-1">
                     ${createWebModelOptionMarkup()}
                 </select>
-                <button id="model-picker-trigger" class="model-picker-trigger" type="button" data-i18n-title="modelSelectTooltip" title="Select Model (Tab to cycle)" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-picker-listbox">
-                    <span class="model-picker-current">${defaultModelLabel}</span>
+                <button id="model-picker-trigger" class="model-picker-trigger" type="button" data-i18n-title="modelSelectTooltip" title="Select Model (Tab to cycle)" aria-haspopup="dialog" aria-expanded="false" aria-controls="model-picker-menu">
+                    <span class="model-picker-current">
+                        <span class="model-picker-current-model">${defaultModelLabel}</span>
+                        <span class="model-picker-current-provider"></span>
+                    </span>
+                    <span class="model-picker-trigger-chevron" aria-hidden="true">${TemplateIcons.CHEVRON_DOWN}</span>
                 </button>
                 <button id="web-thinking-toggle" class="web-thinking-toggle" type="button" hidden data-i18n-title="headerThinkingToggleAria" title="Toggle thinking level" aria-label="Toggle thinking level" aria-pressed="false">
                     ${TemplateIcons.ZAP}
                 </button>
-                <div id="model-picker-menu" class="model-picker-menu" hidden>
-                    <div id="model-picker-listbox" class="model-picker-listbox" role="listbox"></div>
+                <div id="model-picker-menu" class="model-picker-menu" data-view="providers" role="dialog" hidden>
+                    <section class="model-picker-provider-pane" aria-label="Model providers">
+                        <div class="model-picker-pane-title" data-i18n="modelProviders">Providers</div>
+                        <div id="model-picker-provider-list" class="model-picker-provider-list" role="listbox"></div>
+                    </section>
+                    <section class="model-picker-model-pane" aria-label="Models">
+                        <div class="model-picker-model-header">
+                            <button id="model-picker-back" class="model-picker-back" type="button" data-i18n-title="backToModelProviders" title="Back to providers" aria-label="Back to providers">
+                                ${TemplateIcons.CHEVRON_LEFT}
+                            </button>
+                            <div id="model-picker-provider-title" class="model-picker-provider-title"></div>
+                        </div>
+                        <div id="model-picker-listbox" class="model-picker-listbox" role="listbox"></div>
+                    </section>
                 </div>
             </div>
         </div>

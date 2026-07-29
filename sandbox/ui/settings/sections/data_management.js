@@ -13,6 +13,7 @@ export class DataManagementSection {
     queryElements() {
         this.elements = {
             btnDownloadLogs: getSettingsElement(DOM_IDS.DOWNLOAD_LOGS),
+            downloadLogsStatus: getSettingsElement(DOM_IDS.DOWNLOAD_LOGS_STATUS),
             btnExportHistory: getSettingsElement(DOM_IDS.EXPORT_HISTORY_DATA),
             btnImportHistory: getSettingsElement(DOM_IDS.IMPORT_HISTORY_DATA),
             inputImportHistory: getSettingsElement(DOM_IDS.IMPORT_HISTORY_FILE),
@@ -62,6 +63,21 @@ export class DataManagementSection {
                 });
             });
         }
+    }
+
+    setLogDownloadState({ text = '', kind = 'idle', busy = false } = {}) {
+        const button = this.elements.btnDownloadLogs;
+        const status = this.elements.downloadLogsStatus;
+
+        if (button) {
+            button.disabled = busy === true;
+            button.setAttribute('aria-busy', busy === true ? 'true' : 'false');
+        }
+
+        if (!status) return;
+        status.textContent = String(text || '');
+        status.hidden = !text;
+        status.dataset.kind = kind;
     }
 
     importJsonFile(input, onLoaded) {

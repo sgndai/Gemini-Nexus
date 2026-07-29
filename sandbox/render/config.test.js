@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguagePreference } from '../core/i18n.js';
 import { configureMarkdown } from './config.js';
+import { setRuntimeCodeBlockPreferences } from '../../shared/settings/code_blocks.js';
 import { transformMarkdown } from './pipeline.js';
 
 function createMarkedStub() {
@@ -33,6 +34,7 @@ describe('configureMarkdown', () => {
     afterEach(() => {
         delete globalThis.marked;
         delete globalThis.hljs;
+        setRuntimeCodeBlockPreferences({ htmlView: 'source', wrapEnabled: false });
     });
 
     it('does not render a code-copy header for empty fenced code blocks', () => {
@@ -85,5 +87,33 @@ describe('configureMarkdown', () => {
         expect(html).toContain('data-code-lang="amc-live-artifact-html"');
         expect(html).toContain('<span class="code-lang">amc-live-artifact-html</span>');
         expect(html).toContain('Inline Artifact');
+    });
+    it('adds HTML render and global wrap controls without changing copy', () => {
+        setLanguagePreference('zh');
+        setRuntimeCodeBlockPreferences({ htmlView: 'source', wrapEnabled: false });
+        globalThis.marked = createMarkedStub();
+        configureMarkdown();
+
+        const html = transformMarkdown('```html\n<section>Preview me</section>\n```');
+
+        expect(html).toContain('code-view-toggle-btn');
+        expect(html).toContain('code-wrap-toggle-btn');
+        expect(html).toContain('>渲染</button>');
+        expect(html).toContain('>自动换行</button>');
+        expect(html).toContain('copy-code-btn');
+        setLanguagePreference('en');
+    });
+
+    it('uses remembered code-block defaults for newly rendered messages', () => {
+        setRuntimeCodeBlockPreferences({ htmlView: 'render', wrapEnabled: true });
+        globalThis.marked = createMarkedStub();
+        configureMarkdown();
+
+        const html = transformMarkdown('```html\n<div>Remembered</div>\n```');
+
+        expect(html).toContain('code-wrap-enabled');
+        expect(html).toContain('data-code-view="render"');
+        expect(html).toContain('>Source</button>');
+        expect(html).toContain('>No wrap</button>');
     });
 });

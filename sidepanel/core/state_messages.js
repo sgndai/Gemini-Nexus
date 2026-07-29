@@ -8,6 +8,23 @@ import {
     createConnectionSettingsPayload,
 } from '../../shared/settings/connection.js';
 import { CUSTOM_SELECTION_TOOLS_STORAGE_KEY } from '../../shared/settings/selection_tools.js';
+import {
+    CODE_BLOCK_WRAP_STORAGE_KEY,
+    HTML_CODE_BLOCK_VIEW_STORAGE_KEY,
+    createCodeBlockPreferencesFromStorage,
+} from '../../shared/settings/code_blocks.js';
+import {
+    COMPOSER_TOOL_LAYOUT_STORAGE_KEY,
+    normalizeComposerToolLayout,
+} from '../../shared/settings/composer_tools.js';
+import {
+    SYSTEM_PROMPT_PRESETS_STORAGE_KEY,
+    normalizeSystemPromptPresets,
+} from '../../shared/settings/system_prompt_presets.js';
+import {
+    PAGE_CONTEXT_SELECTION_PREFERENCES_STORAGE_KEY,
+    normalizePageContextSelectionPreferences,
+} from '../../shared/settings/page_context.js';
 
 export const CONNECTION_STORAGE_KEY_SET = new Set(CONNECTION_STORAGE_KEYS);
 
@@ -45,6 +62,28 @@ export function createInitialRestoreMessages(localStorageData, { theme, language
             {
                 action: 'RESTORE_CONTEXT_SETTINGS',
                 payload: createContextRestorePayload(localStorageData),
+            },
+            {
+                action: 'RESTORE_PAGE_CONTEXT_SELECTION_PREFERENCES',
+                payload: normalizePageContextSelectionPreferences(
+                    localStorageData[PAGE_CONTEXT_SELECTION_PREFERENCES_STORAGE_KEY]
+                ),
+            },
+            {
+                action: 'RESTORE_CODE_BLOCK_PREFERENCES',
+                payload: createCodeBlockPreferencesFromStorage(localStorageData),
+            },
+            {
+                action: 'RESTORE_COMPOSER_TOOL_LAYOUT',
+                payload: normalizeComposerToolLayout(
+                    localStorageData[COMPOSER_TOOL_LAYOUT_STORAGE_KEY]
+                ),
+            },
+            {
+                action: 'RESTORE_SYSTEM_PROMPT_PRESETS',
+                payload: normalizeSystemPromptPresets(
+                    localStorageData[SYSTEM_PROMPT_PRESETS_STORAGE_KEY]
+                ),
             },
             {
                 action: 'RESTORE_SIDE_PANEL_SCOPE',
@@ -165,6 +204,40 @@ export function createLocalStorageRestoreMessages(localStorageData, changedKeys)
         messages.push({
             action: 'RESTORE_CONTEXT_SETTINGS',
             payload: createContextRestorePayload(localStorageData),
+        });
+    }
+
+    if (hasChanged(PAGE_CONTEXT_SELECTION_PREFERENCES_STORAGE_KEY)) {
+        messages.push({
+            action: 'RESTORE_PAGE_CONTEXT_SELECTION_PREFERENCES',
+            payload: normalizePageContextSelectionPreferences(
+                localStorageData[PAGE_CONTEXT_SELECTION_PREFERENCES_STORAGE_KEY]
+            ),
+        });
+    }
+
+    if (hasChanged(HTML_CODE_BLOCK_VIEW_STORAGE_KEY) || hasChanged(CODE_BLOCK_WRAP_STORAGE_KEY)) {
+        messages.push({
+            action: 'RESTORE_CODE_BLOCK_PREFERENCES',
+            payload: createCodeBlockPreferencesFromStorage(localStorageData),
+        });
+    }
+
+    if (hasChanged(COMPOSER_TOOL_LAYOUT_STORAGE_KEY)) {
+        messages.push({
+            action: 'RESTORE_COMPOSER_TOOL_LAYOUT',
+            payload: normalizeComposerToolLayout(
+                localStorageData[COMPOSER_TOOL_LAYOUT_STORAGE_KEY]
+            ),
+        });
+    }
+
+    if (hasChanged(SYSTEM_PROMPT_PRESETS_STORAGE_KEY)) {
+        messages.push({
+            action: 'RESTORE_SYSTEM_PROMPT_PRESETS',
+            payload: normalizeSystemPromptPresets(
+                localStorageData[SYSTEM_PROMPT_PRESETS_STORAGE_KEY]
+            ),
         });
     }
 

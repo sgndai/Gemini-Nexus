@@ -3,6 +3,10 @@ import {
     normalizeContextRecentTurns,
 } from '../../shared/config/constants.js';
 import { createConnectionStorageUpdate } from '../../shared/settings/connection.js';
+import {
+    PAGE_CONTEXT_SELECTION_PREFERENCES_STORAGE_KEY,
+    normalizePageContextSelectionPreferences,
+} from '../../shared/settings/page_context.js';
 import { getDedicatedApiStorageKeys } from '../../shared/settings/dedicated_providers.js';
 import {
     mergeSessionSaveWithCurrent,
@@ -173,6 +177,13 @@ export class MessageBridge {
         for (const [key, value] of Object.entries(storageUpdate)) {
             this.state.save(key, value);
         }
+    }
+
+    savePageContextSelectionPreferences(payload) {
+        this.state.save(
+            PAGE_CONTEXT_SELECTION_PREFERENCES_STORAGE_KEY,
+            normalizePageContextSelectionPreferences(payload)
+        );
     }
 
     saveConnectionSettings(payload) {

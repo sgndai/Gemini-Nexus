@@ -35,20 +35,23 @@ describe('HeaderTemplate', () => {
         const trigger = document.getElementById('model-picker-trigger');
         const thinkingToggle = document.getElementById('web-thinking-toggle');
         const menu = document.getElementById('model-picker-menu');
+        const providerList = document.getElementById('model-picker-provider-list');
         const listbox = document.getElementById('model-picker-listbox');
 
         expect(wrapper.contains(nativeSelect)).toBe(true);
         expect(nativeSelect.classList.contains('model-native-select')).toBe(true);
-        expect(trigger.getAttribute('aria-haspopup')).toBe('listbox');
+        expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
         expect(trigger.getAttribute('aria-expanded')).toBe('false');
         expect(trigger.querySelector('.model-picker-current')).not.toBeNull();
-        expect(trigger.querySelector('.model-picker-current').textContent).toBe('3.6 Flash');
-        expect(trigger.querySelectorAll('svg')).toHaveLength(0);
+        expect(trigger.querySelector('.model-picker-current-model').textContent).toBe('3.6 Flash');
+        expect(trigger.querySelector('.model-picker-current-provider')).not.toBeNull();
+        expect(trigger.querySelectorAll('svg')).toHaveLength(1);
         expect(wrapper.contains(thinkingToggle)).toBe(true);
         expect(thinkingToggle.hidden).toBe(true);
         expect(thinkingToggle.getAttribute('data-i18n-title')).toBe('headerThinkingToggleAria');
         expect(thinkingToggle.querySelectorAll('svg')).toHaveLength(1);
         expect(menu.hidden).toBe(true);
+        expect(providerList.getAttribute('role')).toBe('listbox');
         expect(listbox.getAttribute('role')).toBe('listbox');
     });
 });

@@ -160,21 +160,40 @@
             }
 
             if (request.action === 'GET_PAGE_CONTENT') {
-                this._getPageContent(sendResponse);
+                this._getPageContent(request, sendResponse);
                 return true;
             }
 
             return false;
         }
 
-        _getPageContent(sendResponse) {
-            try {
-                let text = document.body.innerText || '';
-                text = text.replace(/\n{3,}/g, '\n\n');
-                sendResponse({ content: text });
-            } catch (error) {
-                sendResponse({ content: '', error: error.message });
-            }
+        _getPageContent(request, sendResponse) {
+            (async () => {
+                try {
+                    const extractor = window.GeminiPageAdapters;
+                    if (!extractor || typeof extractor.extract !== 'function') {
+                        let text = document.body.innerText || '';
+                        text = text.replace(/\n{3,}/g, '\n\n');
+                        sendResponse({ content: text, adapter: 'generic', assets: [] });
+                        return;
+                    }
+
+                    sendResponse(
+                        await extractor.extract({
+                            selection: request.selection || null,
+                            forceRefresh: request.forceRefresh === true,
+                        })
+                    );
+                } catch (error) {
+                    sendResponse({
+                        content: '',
+                        adapter: error?.adapter || null,
+                        error: error?.message || String(error),
+                        errorCode: error?.code || null,
+                        assets: [],
+                    });
+                }
+            })();
         }
     }
 

@@ -1,4 +1,4 @@
-import { getActiveTabContent } from './session/active_tab_content.js';
+import { getActiveTabContentDetails } from './session/active_tab_content.js';
 import { respondWithUiTask } from './ui_async.js';
 
 async function getRequestTab(context, request, sender) {
@@ -35,10 +35,21 @@ export function handleGetActiveSelection(context, request, sender, sendResponse)
 export function handleCheckPageContext(context, request, sender, sendResponse) {
     respondWithUiTask(sendResponse, async () => {
         const tab = await getRequestTab(context, request, sender);
-        const content = await getActiveTabContent(tab?.id || null);
+        const result = await getActiveTabContentDetails(tab?.id || null, {
+            selection: request.selection || null,
+            forceRefresh: request.forceRefresh === true,
+        });
+        const content = result?.content || '';
         return {
             action: 'PAGE_CONTEXT_RESULT',
-            length: content ? content.length : 0,
+            length: content.length,
+            adapter: result?.adapter || null,
+            metadata: result?.metadata || null,
+            assetCount: Array.isArray(result?.assets) ? result.assets.length : 0,
+            complete: result?.complete === true,
+            units: Array.isArray(result?.units) ? result.units : [],
+            selection: result?.selection || null,
+            snapshotKey: result?.snapshotKey || null,
         };
     });
 }

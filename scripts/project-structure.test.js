@@ -528,7 +528,9 @@ describe('project structure', () => {
         const helperModules = [
             'sandbox/ui/sidebar_collapsed_recent.js',
             'sandbox/ui/sidebar_grouping.js',
+            'sandbox/ui/sidebar_interactions.js',
             'sandbox/ui/sidebar_menus.js',
+            'sandbox/ui/sidebar_outline.js',
             'sandbox/ui/sidebar_rendering.js',
             'sandbox/ui/sidebar_title_edit.js',
         ];
@@ -541,7 +543,9 @@ describe('project structure', () => {
         const sidebar = await readProjectFile('sandbox/ui/sidebar.js');
         expect(sidebar).toContain("from './sidebar_collapsed_recent.js'");
         expect(sidebar).toContain("from './sidebar_grouping.js'");
+        expect(sidebar).toContain("from './sidebar_interactions.js'");
         expect(sidebar).toContain("from './sidebar_menus.js'");
+        expect(sidebar).toContain("from './sidebar_outline.js'");
         expect(sidebar).toContain("from './sidebar_rendering.js'");
         expect(sidebar).toContain("from './sidebar_title_edit.js'");
         expect(sidebar).not.toContain('TemplateIcons');

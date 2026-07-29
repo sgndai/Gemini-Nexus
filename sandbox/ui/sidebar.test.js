@@ -35,6 +35,9 @@ vi.mock('../core/i18n.js', () => ({
             renameGroup: 'Rename',
             deleteGroup: 'Delete group',
             deleteGroupConfirm: 'Delete this group?',
+            conversationOutlineEmpty: 'No turns yet.',
+            conversationOutlineUntitled: 'Untitled message',
+            conversationOutlineGenerating: 'Generating',
         })[key] || key,
 }));
 
@@ -48,6 +51,8 @@ describe('SidebarController', () => {
             <button id="sidebar-search-toggle"></button>
             <button id="sidebar-brand-toggle"></button>
             <button id="new-group-sidebar-btn"></button>
+            <button id="sidebar-history-tab" class="active" aria-selected="true"></button>
+            <button id="sidebar-outline-tab" aria-selected="false"></button>
             <div class="search-container" hidden>
                 <input id="history-search">
                 <button id="history-search-clear"></button>
@@ -61,7 +66,9 @@ describe('SidebarController', () => {
             <div id="collapsed-recent-popover" hidden></div>
             <div class="sidebar-history">
                 <div id="history-list"></div>
+                <div id="conversation-outline" hidden></div>
             </div>
+            <div id="chat-history"></div>
         `;
     });
 
@@ -923,5 +930,72 @@ describe('SidebarController', () => {
 
         expect(listEl.querySelector('.history-item-menu')).toBeNull();
         expect(document.getElementById('collapsed-recent-popover').hidden).toBe(true);
+    });
+
+    it('switches from the session list to the current conversation outline', () => {
+        const sidebar = document.createElement('div');
+        sidebar.className = 'sidebar';
+        const controller = new SidebarController(
+            {
+                historyListEl: document.getElementById('history-list'),
+                historyDiv: document.getElementById('chat-history'),
+                sidebar,
+                sidebarOverlay: null,
+                historyToggleBtn: null,
+                closeSidebarBtn: null,
+            },
+            {}
+        );
+
+        controller.renderConversationOutline(
+            {
+                id: 'active',
+                messages: [
+                    { role: 'user', text: 'First question\nmore detail' },
+                    { role: 'ai', text: 'First answer' },
+                    { role: 'user', text: 'Second question' },
+                ],
+            },
+            { isGenerating: true, generatingSessionId: 'active' }
+        );
+        document.getElementById('sidebar-outline-tab').click();
+
+        expect(sidebar.classList.contains('showing-outline')).toBe(true);
+        expect(document.getElementById('history-list').hidden).toBe(true);
+        expect(document.getElementById('conversation-outline').hidden).toBe(false);
+        expect(document.querySelectorAll('.conversation-outline-item')).toHaveLength(2);
+        expect(document.querySelector('.conversation-outline-title').textContent).toBe(
+            'First question'
+        );
+        expect(document.querySelector('.conversation-outline-generating').textContent).toBe(
+            'Generating'
+        );
+    });
+
+    it('navigates to the selected user turn from the outline', () => {
+        const onNavigateTurn = vi.fn();
+        const controller = new SidebarController(
+            {
+                historyListEl: document.getElementById('history-list'),
+                historyDiv: document.getElementById('chat-history'),
+                sidebar: document.createElement('div'),
+                sidebarOverlay: null,
+                historyToggleBtn: null,
+                closeSidebarBtn: null,
+            },
+            { onNavigateTurn }
+        );
+
+        controller.renderConversationOutline({
+            id: 'active',
+            messages: [
+                { role: 'user', text: 'First' },
+                { role: 'ai', text: 'Answer' },
+                { role: 'user', text: 'Second' },
+            ],
+        });
+        document.querySelector('[data-message-index="2"]').click();
+
+        expect(onNavigateTurn).toHaveBeenCalledWith(2);
     });
 });

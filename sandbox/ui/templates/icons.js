@@ -225,6 +225,17 @@ export const TemplateIcons = {
         </svg>
     `,
     /* Window + content panes: live HTML/code/preview artifacts (not just "code"). */
+    PROMPT_PRESET: icon`
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14"
+            viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 5h16"></path>
+            <path d="M4 12h10"></path>
+            <path d="M4 19h7"></path>
+            <circle cx="17" cy="12" r="2"></circle>
+            <circle cx="14" cy="19" r="2"></circle>
+        </svg>
+    `,
     ARTIFACTS: icon`
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14"
             viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"

@@ -56,6 +56,7 @@ export const DataManagementSettingsTemplate = `
                     <span data-i18n="downloadLogs">Download Logs</span>
                 </button>
             </div>
+            <div id="download-logs-status" class="data-management-status" role="status" aria-live="polite" hidden></div>
         </div>
     </div>
 

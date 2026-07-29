@@ -297,6 +297,8 @@ export function createLiveArtifactPreview(kind, code, options = {}) {
             if (data.channel !== LIVE_ARTIFACT_MESSAGE_CHANNEL) return;
 
             if (data.event === 'followup') {
+                if (options.enableFollowUp === false) return;
+
                 const payload = normalizeLiveArtifactFollowupPayload(data.payload);
                 if (payload) {
                     if (typeof options.onFollowUp === 'function') {
@@ -361,7 +363,9 @@ export function enhanceLiveArtifacts(root, options = {}) {
 
         const codeElement = wrapper.querySelector('pre code');
         const code = codeElement?.textContent || '';
-        const kind = getArtifactKind(getCodeLanguage(wrapper), code);
+        const kind = getArtifactKind(getCodeLanguage(wrapper), code, {
+            allowHtmlCodeBlocks: options.allowHtmlCodeBlocks === true,
+        });
         if (!kind) return;
 
         const preview = createLiveArtifactPreview(kind, code, options);

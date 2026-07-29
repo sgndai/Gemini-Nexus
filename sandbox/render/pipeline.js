@@ -44,7 +44,15 @@ const ALLOWED_TAGS = new Set([
     'rect',
 ]);
 
-const GLOBAL_ATTRS = new Set(['aria-hidden', 'aria-label', 'class', 'hidden', 'id', 'title']);
+const GLOBAL_ATTRS = new Set([
+    'aria-hidden',
+    'aria-label',
+    'aria-pressed',
+    'class',
+    'hidden',
+    'id',
+    'title',
+]);
 
 const TAG_ATTRS = {
     a: new Set(['href', 'target', 'rel']),

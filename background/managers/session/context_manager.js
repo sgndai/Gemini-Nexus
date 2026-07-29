@@ -7,6 +7,7 @@ import {
     DEFAULT_OPENAI_MODEL,
 } from '../../../shared/config/constants.js';
 import { describeMessageAttachmentMarkers } from '../../../shared/attachments/index.js';
+import { appendStoredTextAttachments } from '../../../shared/attachments/capabilities.js';
 import {
     createDedicatedApiChatPayload,
     getDedicatedApiDefaultModel,
@@ -167,6 +168,10 @@ function estimateAttachmentBytes(message) {
         if (typeof value === 'string' && value.length > 0) total += value.length;
         else if (Array.isArray(value)) value.forEach(collect);
         else if (value && typeof value === 'object') {
+            if (value.delivery === 'text' && typeof value.textContent === 'string') {
+                total += value.textContent.length;
+                return;
+            }
             for (const key of Object.keys(value)) collect(value[key]);
         }
     };
@@ -186,7 +191,11 @@ function formatMessagesForSummary(messages) {
 
     for (const message of messages) {
         const role = message?.role === 'ai' ? 'Assistant' : 'User';
-        const text = compactText(message?.text);
+        const requestText =
+            message?.role === 'user'
+                ? appendStoredTextAttachments(message?.text, message?.attachments)
+                : message?.text;
+        const text = compactText(requestText);
         const line = `${role}: ${text || '[empty]'}${describeAttachments(message)}`;
         // Charge the budget for both the visible line and the attachment
         // payload bytes, so a large image attachment is not elided as if it
@@ -551,4 +560,97 @@ export async function prepareManagedContext(request, settings, history, signal, 
             systemInstruction: request.systemInstruction || '',
         };
     }
+}
+
+const PREVIEW_PENDING_SUMMARY_TEXT =
+    '[Preview placeholder: an updated hidden conversation summary will be generated before the final request is sent.]';
+
+function buildCompressionPreview(messages, sourceMessageCount, existingSummary = null) {
+    const transcript = formatMessagesForSummary(messages);
+    return {
+        required: true,
+        providerRequestWillOccur: true,
+        sourceMessageCount,
+        existingSummaryUsed: Boolean(existingSummary?.text),
+        systemInstruction: COMPRESSION_SYSTEM_PROMPT,
+        userPrompt: `Conversation history to compress:\n${transcript}\n\nUpdated hidden history message:`,
+        note: 'The exact compressed text does not exist yet. The preview uses a placeholder in the final provider payload; sending will first create the summary and then build the final request.',
+    };
+}
+
+/**
+ * Builds the conversation-memory portion of a request without contacting any
+ * provider. It mirrors prepareManagedContext, but represents a not-yet-created
+ * summary with an explicit placeholder and exposes the separate compression
+ * request that will run before the final request.
+ */
+export async function prepareManagedContextPreview(request, settings, history) {
+    const sourceHistory = Array.isArray(history) ? history : [];
+    const base = {
+        systemInstruction: request.systemInstruction || '',
+        compression: null,
+    };
+
+    if (settings.provider === 'web' || sourceHistory.length === 0) {
+        return { ...base, history: sourceHistory };
+    }
+
+    if (
+        settings.provider === 'official' &&
+        hasOfficialFunctionResponseParts(request.officialUserParts)
+    ) {
+        return { ...base, history: sourceHistory };
+    }
+
+    const recentTurns = normalizeRecentTurns(settings.contextRecentTurns);
+    const mode = normalizeContextMode(settings.contextMode);
+
+    if (mode === 'recent') {
+        const cutoff = snapCutoffToPreserveToolPairing(
+            sourceHistory,
+            getRecentCutoff(sourceHistory, recentTurns)
+        );
+        return {
+            ...base,
+            history: cutoff > 0 ? sourceHistory.slice(cutoff) : sourceHistory,
+        };
+    }
+
+    const existingSummary = await getSessionContextSummary(request.sessionId);
+    const existingBoundary = getSummaryBoundary(existingSummary, sourceHistory.length);
+
+    if (existingBoundary > 0) {
+        const tailHistory = sourceHistory.slice(existingBoundary);
+        const tailToolMetadata = collectPreservedToolMetadata(tailHistory);
+        const hiddenHistory = buildHiddenCompressedMessage(existingSummary.text, tailToolMetadata);
+
+        if (!hasRecentTurnThreshold(tailHistory, recentTurns)) {
+            return {
+                ...base,
+                history: [hiddenHistory, ...tailHistory],
+            };
+        }
+
+        const messagesToCompress = [hiddenHistory, ...tailHistory];
+        return {
+            ...base,
+            history: [buildHiddenCompressedMessage(PREVIEW_PENDING_SUMMARY_TEXT, tailToolMetadata)],
+            compression: buildCompressionPreview(
+                messagesToCompress,
+                sourceHistory.length,
+                existingSummary
+            ),
+        };
+    }
+
+    if (!hasRecentTurnThreshold(sourceHistory, recentTurns)) {
+        return { ...base, history: sourceHistory };
+    }
+
+    const fullToolMetadata = collectPreservedToolMetadata(sourceHistory);
+    return {
+        ...base,
+        history: [buildHiddenCompressedMessage(PREVIEW_PENDING_SUMMARY_TEXT, fullToolMetadata)],
+        compression: buildCompressionPreview(sourceHistory, sourceHistory.length, null),
+    };
 }

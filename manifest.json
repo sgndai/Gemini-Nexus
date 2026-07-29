@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Gemini Nexus",
-    "version": "5.1.0",
+    "version": "5.1.0.3",
     "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA8Tkiv3U7GyFUNtXT6vE1OxnZpHwbTDeSYinDy/G4Nh1480o1VTll9MpwJhJlvze2Yb8jDTsEHdL/UkLj5wov8E9GdNT0Moegpi1hvnKZeHqQGA1AnFKmfucM+OXPWeQsRcS/FcbL/TPeXeit7mfNKE8Vfcf9CeD25JszJyp9K6guNIksmxX27sQC34BNZU1MTzi8l3jm3ORHQ3pRcb66XD2RkW8QcoklRlRzZ7z6FgMB/AJPxHczRVQV2x7BGtbgudWF7EYxjeL6edtG7U+9GtOmentqGaRNkitFsd8SP6ZYoI+lxssDqp2PtyYjj6Ki6+/t9q5Q0WOR6ib0w2VVCwIDAQAB",
     "permissions": [
         "sidePanel",
@@ -121,6 +121,9 @@
                 "content/toolbar/controller.js",
                 "content/shortcuts.js",
                 "content/settings_sync.js",
+                "content/page_adapters/chatgpt.js",
+                "content/page_adapters/discourse_topic.js",
+                "content/page_adapters/index.js",
                 "content/messages.js",
                 "content/index.js"
             ],
@@ -181,5 +184,6 @@
     "content_security_policy": {
         "extension_pages": "script-src 'self'; object-src 'self'",
         "sandbox": "sandbox allow-scripts allow-forms allow-popups allow-modals; script-src 'self' 'unsafe-inline'; img-src 'self' https: http: data: blob:; media-src https: http: data: blob:;"
-    }
+    },
+    "version_name": "5.1.0.3"
 }

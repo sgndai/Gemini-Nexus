@@ -88,6 +88,30 @@ describe('StandaloneSettingsBridge', () => {
         };
     });
 
+    it('downloads logs directly from the standalone settings page', () => {
+        downloadText.mockReturnValue('logs.txt');
+        const postSpy = vi.spyOn(window, 'postMessage');
+        const bridge = new StandaloneSettingsBridge(createController());
+
+        bridge.handleWindowMessage({
+            source: window,
+            origin: window.location.origin,
+            data: {
+                action: 'DOWNLOAD_LOGS',
+                payload: { text: 'diagnostics', filename: 'logs.txt', requestId: 'req-1' },
+            },
+        });
+
+        expect(downloadText).toHaveBeenCalledWith('diagnostics', 'logs.txt');
+        expect(postSpy).toHaveBeenCalledWith(
+            {
+                action: 'LOG_DOWNLOAD_RESULT',
+                payload: { ok: true, filename: 'logs.txt', requestId: 'req-1' },
+            },
+            '*'
+        );
+    });
+
     it('restores settings directly from extension storage', async () => {
         const controller = createController();
         const bridge = new StandaloneSettingsBridge(controller);

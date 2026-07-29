@@ -10,7 +10,7 @@ describe('input layout styles', () => {
 
         expect(baseCss).toMatch(/--sidebar-width:\s*16\.2rem/);
         expect(baseCss).toMatch(/--sidebar-collapsed-width:\s*52\.2px/);
-        expect(baseCss).toMatch(/--composer-max-width:\s*40\.32rem/);
+        expect(baseCss).not.toMatch(/--composer-max-width/);
 
         expect(inputCss).toMatch(/\.footer\s*{[^}]*box-sizing:\s*border-box/s);
         expect(inputCss).toMatch(
@@ -26,9 +26,8 @@ describe('input layout styles', () => {
         const inputCss = await readCss('input.css');
         const attachmentsCss = await readCss('input_attachments.css');
 
-        expect(inputCss).toMatch(
-            /\.input-wrapper\s*{[^}]*max-width:\s*var\(--composer-max-width\)/s
-        );
+        expect(inputCss).toMatch(/\.input-wrapper\s*{[^}]*width:\s*100%[^}]*max-width:\s*none/s);
+        expect(inputCss).toMatch(/#status\s*{[^}]*width:\s*100%/s);
         expect(inputCss).toMatch(
             /\.input-wrapper\s*{[^}]*border:\s*1px solid var\(--border-color\)/s
         );
@@ -58,6 +57,37 @@ describe('input layout styles', () => {
         expect(inputCss).toMatch(/body:not\(\.has-page-context\)\s+\.context-aware/s);
         expect(inputCss).not.toMatch(/\.tools-scroll-shell\s*{/s);
         expect(inputCss).toMatch(/\.capture-dropdown\s*{[^}]*flex-shrink:\s*0/s);
+        expect(inputCss).toMatch(/\.tools-primary\s*{[^}]*overflow:\s*clip/s);
+        expect(inputCss).toMatch(/\.composer-actions-left\s*{[^}]*max-width:\s*100%/s);
+        expect(inputCss).toMatch(
+            /#preset-dropdown\[data-placement='primary'\]\s*{[^}]*max-width:\s*clamp\(72px, 30cqw, 220px\)/s
+        );
+        expect(inputCss).toMatch(
+            /#preset-btn-label\s*{[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/s
+        );
+        expect(inputCss).toMatch(
+            /#upload-btn,\s*#send\s*{[^}]*min-width:\s*40px[^}]*min-height:\s*40px/s
+        );
+        expect(inputCss).toMatch(
+            /@container\s*\(max-width:\s*360px\)[\s\S]*#tools-more-btn\s*{[^}]*width:\s*32px/s
+        );
+    });
+
+    it('uses an opaque, independently scrolling diagnostics modal with a full-screen narrow layout', async () => {
+        const inputCss = await readCss('input.css');
+
+        expect(inputCss).toMatch(
+            /\.page-context-diagnostics-dialog\s*{[^}]*background:\s*var\(--bg-modal\)/s
+        );
+        expect(inputCss).toMatch(
+            /\.page-context-diagnostics-body\s*{[^}]*min-height:\s*0[^}]*overflow:\s*auto/s
+        );
+        expect(inputCss).toMatch(
+            /\.page-context-diagnostics-header,\s*\.page-context-diagnostics-actions\s*{[^}]*flex:\s*0 0 auto/s
+        );
+        expect(inputCss).toMatch(
+            /@media\s*\(max-width:\s*560px\)[\s\S]*\.page-context-diagnostics-dialog\s*{[^}]*height:\s*100dvh[^}]*border-radius:\s*0/s
+        );
     });
 
     it('masks the browser-control cursor icon with currentColor and focuses tools', async () => {

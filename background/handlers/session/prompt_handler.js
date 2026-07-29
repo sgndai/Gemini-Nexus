@@ -5,6 +5,7 @@ import {
     replaceSessionSnapshot,
 } from '../../managers/history_manager.js';
 import { PromptBuilder } from './prompt/builder.js';
+import { applyPreparedPromptSnapshot } from './prompt/prepared_preview.js';
 import { ToolExecutor } from './prompt/tool_executor.js';
 import {
     buildNarrationNudgePrompt,
@@ -62,47 +63,101 @@ export class PromptHandler {
         this.controlManager = controlManager;
         this.builder = new PromptBuilder(controlManager, mcpManager);
         this.toolExecutor = new ToolExecutor(controlManager, mcpManager);
-        this.activeRun = null;
+        this.activeRuns = new Map();
     }
 
-    cancel() {
-        this.cancelActiveRun();
+    createRunLaneKey(request) {
+        const tabId = Number.isInteger(request?.sidePanelTabId)
+            ? request.sidePanelTabId
+            : 'standalone';
+        return `sidepanel:${tabId}`;
     }
 
-    createCancellationReply(request) {
-        return {
-            action: 'GEMINI_REPLY',
-            sessionId: request?.sessionId || null,
-            text: REQUEST_CANCELLED_TEXT,
-            status: 'cancelled',
-        };
+    createRunScopeKey(request, requestId) {
+        return `${this.createRunLaneKey(request)}:${requestId}`;
     }
 
-    cancelActiveRun({ notify = false } = {}) {
-        const run = this.activeRun;
-        if (!run || run.cancelled) return false;
+    cancel(criteria = {}, { notify = false } = {}) {
+        const tabId = Number.isInteger(criteria?.sidePanelTabId)
+            ? criteria.sidePanelTabId
+            : Number.isInteger(criteria?.tabId)
+              ? criteria.tabId
+              : null;
+        const sessionId = criteria?.sessionId || null;
+        const requestId = criteria?.requestId || null;
+        let cancelled = false;
 
-        run.cancelled = true;
-        this.sessionManager?.cancelCurrentRequest?.();
-        if (notify) {
-            sendRuntimeMessage(this.createCancellationReply(run.request));
+        for (const run of this.activeRuns.values()) {
+            if (tabId !== null && run.request?.sidePanelTabId !== tabId) continue;
+            if (sessionId && run.request?.sessionId !== sessionId) continue;
+            if (requestId && run.id !== requestId) continue;
+            cancelled = this.cancelRun(run, { notify }) || cancelled;
         }
+        return cancelled;
+    }
+
+    cancelRun(run, { notify = false } = {}) {
+        if (!run || run.cancelled) return false;
+        run.cancelled = true;
+        this.sessionManager?.cancelCurrentRequest?.(run.scopeKey);
+        if (notify) sendRuntimeMessage(this.createCancellationReply(run));
         return true;
     }
 
+    cancelSidePanelTab(tabId, options = {}) {
+        if (!Number.isInteger(tabId)) return false;
+        return this.cancel({ sidePanelTabId: tabId }, options);
+    }
+
+    cancelBrowserControlRuns() {
+        let cancelled = false;
+        for (const run of this.activeRuns.values()) {
+            if (run.request?.enableBrowserControl !== true) continue;
+            cancelled = this.cancelRun(run, { notify: true }) || cancelled;
+        }
+        return cancelled;
+    }
+
+    createCancellationReply(run) {
+        return {
+            action: 'GEMINI_REPLY',
+            source: 'sidepanel',
+            tabId: run?.request?.sidePanelTabId || null,
+            requestId: run?.id || null,
+            sessionId: run?.request?.sessionId || null,
+            text: REQUEST_CANCELLED_TEXT,
+            status: 'cancelled',
+            provider: run?.request?.provider || null,
+            model: run?.request?.model || null,
+        };
+    }
+
     isRunCancelled(run) {
-        return !run || run.cancelled || this.activeRun !== run;
+        return !run || run.cancelled || this.activeRuns.get(run.laneKey) !== run;
     }
 
     handle(request, sendResponse) {
-        this.cancelActiveRun({ notify: true });
+        const requestId =
+            typeof request?.requestId === 'string' && request.requestId.trim()
+                ? request.requestId.trim()
+                : `sidepanel_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        const laneKey = this.createRunLaneKey(request);
+        const scopeKey = this.createRunScopeKey(request, requestId);
+        if (request.enableBrowserControl === true) {
+            this.cancelBrowserControlRuns();
+        }
+        const previous = this.activeRuns.get(laneKey);
+        if (previous) this.cancelRun(previous, { notify: true });
 
         const run = {
             request,
             cancelled: false,
-            id: `sidepanel_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+            id: requestId,
+            laneKey,
+            scopeKey,
         };
-        this.activeRun = run;
+        request.requestScopeKey = scopeKey;
+        this.activeRuns.set(laneKey, run);
         console.info('[Gemini Nexus] SEND_PROMPT received', {
             runId: run.id,
             sessionId: request?.sessionId || null,
@@ -125,17 +180,19 @@ export class PromptHandler {
                     .sendMessage({
                         action: 'GEMINI_STREAM_UPDATE',
                         source: 'sidepanel',
+                        tabId: request.sidePanelTabId || null,
                         requestId: run.id,
                         sessionId: request.sessionId || null,
                         text: partialText,
                         thoughts: partialThoughts,
+                        liveArtifactsEnabled: request.liveArtifactsEnabled === true,
                     })
                     .catch(() => {});
             };
 
             try {
                 if (request.sessionSnapshot) {
-                    const provider = await getStoredProvider();
+                    const provider = request.provider || (await getStoredProvider());
                     if (provider === 'web') {
                         throw new Error('History editing is not supported for Gemini Web Client.');
                     }
@@ -185,14 +242,21 @@ export class PromptHandler {
                     }
                 }
 
-                // Build the user prompt and separate system instruction.
-                const buildResult = await this.builder.build(request);
+                // A send initiated from the preview modal carries the exact
+                // page/tool/system snapshot that was reviewed. Reuse it so
+                // the source page cannot silently change between preview and
+                // send. Normal sends still build the prompt at send time.
+                const preparedPrompt = applyPreparedPromptSnapshot(request);
+                const executionRequest = preparedPrompt?.request || request;
+                const buildResult =
+                    preparedPrompt?.buildResult || (await this.builder.build(request));
                 const systemInstruction = buildResult.systemInstruction;
                 let currentPromptText = buildResult.userPrompt;
-                let currentHistoryText = request.text;
+                let currentHistoryText =
+                    executionRequest.historyPromptText ?? executionRequest.text;
                 const continuationLanguage = detectPromptLanguage(request.text);
 
-                let currentFiles = request.files;
+                let currentFiles = executionRequest.files;
 
                 let loopCount = 0;
                 let narrationNudges = 0;
@@ -215,7 +279,7 @@ export class PromptHandler {
 
                     const result = await this.sessionManager.handleSendPrompt(
                         {
-                            ...request,
+                            ...executionRequest,
                             text: currentPromptText,
                             historyPromptText: currentHistoryText,
                             systemInstruction,
@@ -229,7 +293,16 @@ export class PromptHandler {
                     if (!result || result.status !== 'success') {
                         // If error, notify UI and break loop
                         if (result) {
-                            chrome.runtime.sendMessage(result).catch(() => {});
+                            chrome.runtime
+                                .sendMessage({
+                                    ...result,
+                                    source: 'sidepanel',
+                                    tabId: request.sidePanelTabId || null,
+                                    requestId: run.id,
+                                    provider: request.provider || null,
+                                    model: request.model || null,
+                                })
+                                .catch(() => {});
                             // Persist error rows so reload/history export matches what
                             // the user saw (UI already saved the optimistic user message).
                             await this.persistTerminalError(request, result);
@@ -327,6 +400,9 @@ export class PromptHandler {
                         chrome.runtime
                             .sendMessage({
                                 action: 'AGENT_INTERMEDIATE_MESSAGE',
+                                source: 'sidepanel',
+                                tabId: request.sidePanelTabId || null,
+                                requestId: run.id,
                                 sessionId: request.sessionId || null,
                                 text: intermediate.text || '',
                                 thoughts: intermediate.thoughts || null,
@@ -347,11 +423,22 @@ export class PromptHandler {
                         // Only final replies are persisted and sent as GEMINI_REPLY.
                         // Intermediate tool-call JSON is consumed by the loop and should not
                         // terminate the UI streaming state.
+                        const finalResult = {
+                            ...result,
+                            source: 'sidepanel',
+                            tabId: request.sidePanelTabId || null,
+                            liveArtifactsEnabled: request.liveArtifactsEnabled === true,
+                            provider: request.provider || null,
+                            model: request.model || null,
+                        };
+
                         if (request.sessionId) {
-                            await appendAiMessage(request.sessionId, result);
+                            await appendAiMessage(request.sessionId, finalResult);
                         }
 
-                        chrome.runtime.sendMessage(result).catch(() => {});
+                        chrome.runtime
+                            .sendMessage({ ...finalResult, requestId: run.id })
+                            .catch(() => {});
                         keepLooping = false;
                     }
                 }
@@ -372,18 +459,23 @@ export class PromptHandler {
                     const { kind: errorKind, retryable } = classifyProviderError(error);
                     const errorResult = {
                         action: 'GEMINI_REPLY',
+                        source: 'sidepanel',
+                        tabId: request.sidePanelTabId || null,
+                        requestId: run.id,
                         sessionId: request.sessionId || null,
                         text: 'Error: ' + error.message,
                         status: 'error',
                         errorKind,
                         retryable,
+                        provider: request.provider || null,
+                        model: request.model || null,
                     };
                     chrome.runtime.sendMessage(errorResult).catch(() => {});
                     await this.persistTerminalError(request, errorResult);
                 }
             } finally {
-                if (this.activeRun === run) {
-                    this.activeRun = null;
+                if (this.activeRuns.get(run.laneKey) === run) {
+                    this.activeRuns.delete(run.laneKey);
                 }
                 sendResponse({ status: 'completed' });
             }

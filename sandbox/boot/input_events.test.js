@@ -9,15 +9,26 @@ function installInputDom() {
     document.body.innerHTML = `
         <div class="model-select-wrapper">
             <select id="model-select" class="model-native-select">
-                <option value="a">Gemini A Preview</option>
-                <option value="b">Gemini B Preview</option>
-                <option value="c">Gemini C Preview</option>
+                <option value="a" data-provider="web" data-model="a" data-provider-label="Gemini Web" data-model-label="Gemini A Preview">Gemini A Preview</option>
+                <option value="b" data-provider="official" data-model="b" data-provider-label="Gemini API" data-model-label="Gemini B Preview">Gemini B Preview</option>
+                <option value="c" data-provider="openai" data-model="c" data-provider-label="OpenAI Compatible" data-model-label="Gemini C Preview">Gemini C Preview</option>
             </select>
-            <button id="model-picker-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-picker-listbox">
-                <span class="model-picker-current"></span>
+            <button id="model-picker-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="model-picker-menu">
+                <span class="model-picker-current">
+                    <span class="model-picker-current-model"></span>
+                    <span class="model-picker-current-provider"></span>
+                </span>
             </button>
-            <div id="model-picker-menu" hidden>
-                <div id="model-picker-listbox" role="listbox"></div>
+            <button id="web-thinking-toggle" type="button"></button>
+            <div id="model-picker-menu" data-view="providers" hidden>
+                <section class="model-picker-provider-pane">
+                    <div id="model-picker-provider-list" role="listbox"></div>
+                </section>
+                <section class="model-picker-model-pane">
+                    <button id="model-picker-back" type="button"></button>
+                    <div id="model-picker-provider-title"></div>
+                    <div id="model-picker-listbox" role="listbox"></div>
+                </section>
             </div>
         </div>
         <textarea id="prompt"></textarea>
@@ -198,15 +209,48 @@ describe('input events', () => {
         expect(app.handleSendMessage).not.toHaveBeenCalled();
     });
 
-    it('submits Enter from the chat input after composition has ended', () => {
+    it('leaves plain Enter to the textarea instead of sending', () => {
         const { app, inputFn } = bindHarness();
         inputFn.focus();
 
         const keyEvent = createKeyboardEvent('Enter');
         inputFn.dispatchEvent(keyEvent);
 
+        expect(keyEvent.defaultPrevented).toBe(false);
+        expect(app.handleSendMessage).not.toHaveBeenCalled();
+    });
+
+    it('submits Ctrl+Enter from the chat input', () => {
+        const { app, inputFn } = bindHarness();
+        inputFn.focus();
+
+        const keyEvent = createKeyboardEvent('Enter', { ctrlKey: true });
+        inputFn.dispatchEvent(keyEvent);
+
         expect(keyEvent.defaultPrevented).toBe(true);
         expect(app.handleSendMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('submits Meta+Enter from the chat input', () => {
+        const { app, inputFn } = bindHarness();
+        inputFn.focus();
+
+        const keyEvent = createKeyboardEvent('Enter', { metaKey: true });
+        inputFn.dispatchEvent(keyEvent);
+
+        expect(keyEvent.defaultPrevented).toBe(true);
+        expect(app.handleSendMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not submit IME Ctrl+Enter', () => {
+        const { app, inputFn } = bindHarness();
+        inputFn.focus();
+
+        const keyEvent = createKeyboardEvent('Enter', { ctrlKey: true, isComposing: true });
+        inputFn.dispatchEvent(keyEvent);
+
+        expect(keyEvent.defaultPrevented).toBe(false);
+        expect(app.handleSendMessage).not.toHaveBeenCalled();
     });
 
     it('cancels generation with Escape from the chat input', () => {
@@ -234,13 +278,13 @@ describe('input events', () => {
         expect(app.handleCancel).not.toHaveBeenCalled();
     });
 
-    it('does not cancel generation with Enter while generating', () => {
+    it('does not cancel generation with Ctrl+Enter while generating', () => {
         const { app, inputFn, sendBtn } = bindHarness({ isGenerating: true });
         inputFn.focus();
         const clickSpy = vi.fn();
         sendBtn.addEventListener('click', clickSpy);
 
-        const keyEvent = createKeyboardEvent('Enter');
+        const keyEvent = createKeyboardEvent('Enter', { ctrlKey: true });
         inputFn.dispatchEvent(keyEvent);
 
         expect(keyEvent.defaultPrevented).toBe(true);
@@ -276,7 +320,7 @@ describe('input events', () => {
 
         expect(inputTabEvent.defaultPrevented).toBe(true);
         expect(modelSelect.value).toBe('b');
-        expect(app.handleModelChange).toHaveBeenLastCalledWith('b');
+        expect(app.handleModelChange).toHaveBeenLastCalledWith('official', 'b');
 
         const trigger = document.getElementById('model-picker-trigger');
         trigger.focus();
@@ -286,7 +330,7 @@ describe('input events', () => {
 
         expect(pickerTabEvent.defaultPrevented).toBe(true);
         expect(modelSelect.value).toBe('c');
-        expect(app.handleModelChange).toHaveBeenLastCalledWith('c');
+        expect(app.handleModelChange).toHaveBeenLastCalledWith('openai', 'c');
 
         inputFn.blur();
         const otherBtn = document.createElement('button');

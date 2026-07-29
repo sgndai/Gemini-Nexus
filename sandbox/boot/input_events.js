@@ -17,6 +17,7 @@ const DISMISSIBLE_OVERLAY_SELECTOR = [
     '.history-item.menu-open',
     '.history-group.menu-open',
     '#capture-menu:not([hidden])',
+    '#preset-menu:not([hidden])',
     '#tools-more-menu:not([hidden])',
     '#model-picker-menu:not([hidden])',
     '#collapsed-recent-popover:not([hidden])',
@@ -145,7 +146,11 @@ function bindModelSelect(app, ui, setResizeRef, inputFn) {
     let cleanup = () => {};
     if (modelSelect) {
         const handleModelChange = (changeEvent) => {
-            app.handleModelChange(changeEvent.target.value);
+            const selectedOption =
+                changeEvent.target.options?.[changeEvent.target.selectedIndex] || null;
+            const provider = selectedOption?.dataset?.provider || '';
+            const model = selectedOption?.dataset?.model || selectedOption?.value || '';
+            app.handleModelChange(provider, model);
             modelPicker?.sync();
             resizeModelSelect();
             focusInputAtEnd(inputFn, 50);
@@ -162,8 +167,12 @@ function bindModelSelect(app, ui, setResizeRef, inputFn) {
 function cycleModelSelect(modelSelect, keyEvent, inputFn) {
     if (!modelSelect || modelSelect.length === 0) return;
     const direction = keyEvent.shiftKey ? -1 : 1;
-    const newIndex =
-        (modelSelect.selectedIndex + direction + modelSelect.length) % modelSelect.length;
+    let newIndex = modelSelect.selectedIndex;
+    for (let attempts = 0; attempts < modelSelect.length; attempts++) {
+        newIndex = (newIndex + direction + modelSelect.length) % modelSelect.length;
+        if (!modelSelect.options[newIndex].disabled) break;
+    }
+    if (modelSelect.options[newIndex]?.disabled) return;
     modelSelect.selectedIndex = newIndex;
     modelSelect.dispatchEvent(new Event('change', { bubbles: true }));
     focusInputAtEnd(inputFn, 50);
@@ -206,10 +215,15 @@ export function bindInputEvents(app, ui, setResizeRef) {
                 return;
             }
 
-            if (keyEvent.key === 'Enter' && !keyEvent.shiftKey) {
+            const isSendShortcut =
+                keyEvent.key === 'Enter' &&
+                (keyEvent.ctrlKey || keyEvent.metaKey) &&
+                !keyEvent.altKey;
+
+            if (isSendShortcut) {
                 keyEvent.preventDefault();
-                // Generation in progress: Stop is the send button, but Enter must
-                // not cancel — users often press Enter while drafting the next turn.
+                // The send button becomes a stop button while generating. The
+                // keyboard send shortcut must never inherit that cancel action.
                 if (app.isGenerating) {
                     return;
                 }
@@ -217,15 +231,9 @@ export function bindInputEvents(app, ui, setResizeRef) {
                 return;
             }
 
-            // Shift+Enter inserts a newline so users can write multi-line
-            // prompts. The input is a <textarea> (footer template), which
-            // supports newlines natively; we just must NOT preventDefault on
-            // Shift+Enter (the earlier guard only handled plain Enter, so
-            // Shift+Enter already fell through to the browser's default — but
-            // only because there was no conflicting handler. Make the intent
-            // explicit so future handlers can't accidentally swallow it.
-            if (keyEvent.key === 'Enter' && keyEvent.shiftKey) {
-                // Let the browser insert the newline natively.
+            if (keyEvent.key === 'Enter') {
+                // Plain Enter, including Shift+Enter, remains native textarea
+                // input so users can compose multi-line prompts.
                 return;
             }
         };

@@ -15,6 +15,9 @@ describe('FooterTemplate', () => {
 
         expect(inputWrapper.querySelector('#image-preview')).not.toBeNull();
         expect(textareaShell.querySelector('#prompt')).not.toBeNull();
+        const attachmentFeedback = inputWrapper.querySelector('#attachment-feedback');
+        expect(attachmentFeedback).not.toBeNull();
+        expect(attachmentFeedback.hidden).toBe(true);
         const uploadBtn = leftActions.querySelector('#upload-btn');
         expect(uploadBtn).not.toBeNull();
         expect(uploadBtn.getAttribute('tabindex')).toBe('0');
@@ -44,6 +47,7 @@ describe('FooterTemplate', () => {
         expect(primary.querySelector('#page-context-btn')).not.toBeNull();
         expect(primary.querySelector('#browser-control-btn')).not.toBeNull();
         expect(primary.querySelector('#live-artifacts-btn')).not.toBeNull();
+        expect(primary.querySelector('#preset-btn')).not.toBeNull();
 
         // Mode toggles expose aria-pressed for unified on/off affordance.
         primary.querySelectorAll('.tool-toggle').forEach((btn) => {
@@ -57,15 +61,22 @@ describe('FooterTemplate', () => {
         const moreMenu = document.getElementById('tools-more-menu');
         expect(moreMenu.querySelector('#quote-btn')).not.toBeNull();
         expect(moreMenu.querySelector('#screen-capture-btn')).not.toBeNull();
+        expect(moreMenu.querySelector('#request-preview-btn')).not.toBeNull();
+        expect(moreMenu.querySelector('#toolbar-edit-btn')).not.toBeNull();
         expect(document.getElementById('quote-btn').classList.contains('context-aware')).toBe(true);
 
         // Capture tools stay in the capture dropdown.
         const captureMenu = document.getElementById('capture-menu');
-        ['ocr-btn', 'screenshot-translate-btn', 'snip-btn'].forEach((buttonId) => {
-            expect(captureMenu.querySelector(`#${buttonId}`)).not.toBeNull();
-            expect(document.getElementById(buttonId).classList.contains('context-aware')).toBe(
-                false
-            );
+        const captureActions = {
+            'ocr-btn': 'ocr',
+            'screenshot-translate-btn': 'screenshot_translate',
+            'snip-btn': 'snip',
+        };
+        Object.entries(captureActions).forEach(([buttonId, actionId]) => {
+            const button = captureMenu.querySelector(`#${buttonId}`);
+            expect(button).not.toBeNull();
+            expect(button.dataset.captureActionId).toBe(actionId);
+            expect(button.classList.contains('context-aware')).toBe(false);
         });
     });
 

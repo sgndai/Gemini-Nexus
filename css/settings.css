@@ -738,3 +738,35 @@
         font-size: 12px;
     }
 }
+
+.data-management-status {
+    grid-column: 1 / -1;
+    margin-top: -4px;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    color: var(--text-tertiary);
+    background: color-mix(in srgb, var(--bg-input) 80%, transparent);
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.data-management-status[data-kind='success'] {
+    color: var(--success, #2e7d32);
+}
+
+.data-management-status[data-kind='error'] {
+    color: var(--danger);
+}
+
+.setting-panel-note {
+    margin-top: 8px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.setting-panel-grid-span {
+    grid-column: 1 / -1;
+    margin: 0;
+}

@@ -42,7 +42,7 @@ describe('GeminiSessionManager cancellation', () => {
         };
 
         const resultPromise = manager.handleSendPrompt(
-            { text: 'first', sessionId: 'session-1' },
+            { text: 'first', sessionId: 'session-1', requestScopeKey: 'sidepanel:1' },
             vi.fn()
         );
         await vi.waitFor(() => expect(manager.dispatcher.dispatch).toHaveBeenCalledTimes(1));
@@ -77,13 +77,13 @@ describe('GeminiSessionManager cancellation', () => {
         };
 
         const firstPromise = manager.handleSendPrompt(
-            { text: 'first', sessionId: 'session-1' },
+            { text: 'first', sessionId: 'session-1', requestScopeKey: 'sidepanel:1' },
             vi.fn()
         );
         await vi.waitFor(() => expect(manager.dispatcher.dispatch).toHaveBeenCalledTimes(1));
 
         const secondPromise = manager.handleSendPrompt(
-            { text: 'second', sessionId: 'session-2' },
+            { text: 'second', sessionId: 'session-2', requestScopeKey: 'sidepanel:1' },
             vi.fn()
         );
         await vi.waitFor(() => expect(manager.dispatcher.dispatch).toHaveBeenCalledTimes(2));
@@ -182,6 +182,44 @@ describe('GeminiSessionManager cancellation', () => {
         } finally {
             warnSpy.mockRestore();
         }
+    });
+
+    it('uses request-level conversation memory settings for the current send', async () => {
+        getConnectionSettings.mockResolvedValue({
+            provider: 'official',
+            contextMode: 'summary',
+            contextRecentTurns: 10,
+        });
+        const manager = new GeminiSessionManager();
+        manager.dispatcher = {
+            dispatch: vi.fn(async () => ({
+                action: 'GEMINI_REPLY',
+                status: 'success',
+                text: 'ok',
+            })),
+        };
+
+        await manager.handleSendPrompt(
+            {
+                text: 'hello',
+                provider: 'official',
+                contextMode: 'recent',
+                contextRecentTurns: 6,
+            },
+            vi.fn()
+        );
+
+        expect(manager.dispatcher.dispatch).toHaveBeenCalledWith(
+            expect.any(Object),
+            expect.objectContaining({
+                provider: 'official',
+                contextMode: 'recent',
+                contextRecentTurns: 6,
+            }),
+            [],
+            expect.any(Function),
+            expect.any(AbortSignal)
+        );
     });
 
     it('passes request provider overrides to connection settings lookup', async () => {

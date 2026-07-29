@@ -68,7 +68,7 @@ export class UIMessageHandler {
             // pagehide does not fire on browser crash / force-close, but when it
             // does fire this is the only signal we get — there is no long-lived
             // Port disconnect because the extension uses broadcast sendMessage.
-            this.sessionHandler?.cancelSidePanelRun?.();
+            this.sessionHandler?.cancelSidePanelRun?.(request.tabId);
             sendResponse({ status: 'processed' });
             return false;
         }

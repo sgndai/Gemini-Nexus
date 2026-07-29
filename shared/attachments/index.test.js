@@ -93,6 +93,28 @@ describe('message attachment helpers', () => {
         ]);
     });
 
+    it('preserves locally converted text attachment metadata', () => {
+        expect(
+            attachments.normalizeUserAttachments([
+                {
+                    base64: 'data:text/plain;base64,YWxwaGE=',
+                    type: 'text/plain',
+                    name: 'notes.txt',
+                    delivery: 'text',
+                    textContent: 'alpha',
+                },
+            ])
+        ).toEqual([
+            {
+                base64: 'data:text/plain;base64,YWxwaGE=',
+                type: 'text/plain',
+                name: 'notes.txt',
+                delivery: 'text',
+                textContent: 'alpha',
+            },
+        ]);
+    });
+
     it('keeps octet-stream data URLs that are actually images', () => {
         const png = 'data:application/octet-stream;base64,iVBORw0KGgoAAA';
         const normalizedPng = 'data:image/png;base64,iVBORw0KGgoAAA';

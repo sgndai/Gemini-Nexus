@@ -154,4 +154,41 @@ describe('data management helpers', () => {
             })
         ).toEqual({ geminiTheme: 'dark' });
     });
+
+    it('exports and imports code block display preferences', () => {
+        const exported = buildSettingsExportPayload({
+            geminiHtmlCodeBlockView: 'render',
+            geminiCodeBlockWrapEnabled: true,
+        });
+
+        expect(exported.settings).toEqual({
+            geminiHtmlCodeBlockView: 'render',
+            geminiCodeBlockWrapEnabled: true,
+        });
+
+        expect(
+            normalizeSettingsImportPayload({
+                type: 'GeminiNexus-Settings',
+                settings: exported.settings,
+            })
+        ).toEqual(exported.settings);
+    });
+
+    it('exports and imports adapter-specific page-context range preferences', () => {
+        const preferences = {
+            chatgpt: { mode: 'recent', count: 10, roleMode: 'all' },
+            discourse: { mode: 'top-liked', count: 30 },
+        };
+        const exported = buildSettingsExportPayload({
+            geminiPageContextSelectionPreferences: preferences,
+        });
+
+        expect(exported.settings.geminiPageContextSelectionPreferences).toEqual(preferences);
+        expect(
+            normalizeSettingsImportPayload({
+                type: 'GeminiNexus-Settings',
+                settings: exported.settings,
+            })
+        ).toEqual(exported.settings);
+    });
 });

@@ -66,24 +66,11 @@ export class AppMessageBridge {
             return;
         }
         if (action === 'RESTORE_MODEL') {
-            if (this.ui.modelSelect) {
-                const previousModelValue = this.ui.modelSelect.value;
-                this.ui.modelSelect.value = payload;
-                if (this.ui.modelSelect.selectedIndex === -1) {
-                    this.ui.modelSelect.value =
-                        previousModelValue ||
-                        (this.ui.modelSelect.options.length > 0
-                            ? this.ui.modelSelect.options[0].value
-                            : '');
-                    if (
-                        this.ui.modelSelect.selectedIndex === -1 &&
-                        this.ui.modelSelect.options.length > 0
-                    ) {
-                        this.ui.modelSelect.selectedIndex = 0;
-                    }
-                }
-                if (this.resizeCallback) this.resizeCallback();
-            }
+            // Legacy restore messages only contain a model ID and cannot safely
+            // identify the provider. Re-apply the current session route instead
+            // of selecting the first duplicate model value across providers.
+            this.app.syncChatRouteUi?.();
+            if (this.resizeCallback) this.resizeCallback();
             return;
         }
         if (action === 'RESTORE_TEXT_SELECTION') {

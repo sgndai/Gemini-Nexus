@@ -288,9 +288,15 @@ describe('manifest content scripts', () => {
             (entry) => entry.resources ?? []
         );
 
+        const dependencyBackedResources = new Map([
+            ['vendor/katex/fonts', 'node_modules/katex/dist/fonts'],
+        ]);
+
         for (const resource of resources) {
             const pathToCheck = resource.endsWith('/*') ? resource.slice(0, -2) : resource;
-            await expect(stat(pathToCheck), resource).resolves.toBeTruthy();
+            const dependencyPath = dependencyBackedResources.get(pathToCheck);
+            const resolvedPath = dependencyPath || pathToCheck;
+            await expect(stat(resolvedPath), resource).resolves.toBeTruthy();
         }
     });
 });

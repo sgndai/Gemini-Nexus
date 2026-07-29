@@ -115,8 +115,14 @@ export class MessageHandler {
 
     isGeneratingSessionMessage(request) {
         const generatingSessionId = this.app.generatingSessionId || null;
+        const generatingRequestId = this.app.generatingRequestId || null;
         const messageSessionId = request.sessionId || null;
-        return generatingSessionId !== null && messageSessionId === generatingSessionId;
+        const messageRequestId = request.requestId || null;
+        if (generatingSessionId === null || messageSessionId !== generatingSessionId) return false;
+        if (generatingRequestId && messageRequestId) {
+            return messageRequestId === generatingRequestId;
+        }
+        return true;
     }
 
     hasPersistedAiReply(session, request) {
@@ -179,8 +185,10 @@ export class MessageHandler {
             }
             this.contextCompressionNotice = appendContextCompressionNotice(
                 this.ui.historyDiv,
-                t('contextCompressing')
+                t('contextCompressing'),
+                { scroll: false }
             );
+            this.ui.followStreamingContent();
             return;
         }
 
@@ -207,9 +215,15 @@ export class MessageHandler {
         // session, still accept so the send button unsticks. Do NOT steal
         // replies for a different session while a newer run is in flight.
         const replySessionId = request?.sessionId || null;
+        const replyRequestId = request?.requestId || null;
+        const requestIdentityMatches =
+            !replyRequestId ||
+            !this.app.generatingRequestId ||
+            replyRequestId === this.app.generatingRequestId;
         const matchesCurrentWhileGenerating =
             this.app.isGenerating === true &&
             this.isCurrentSessionMessage(request) &&
+            requestIdentityMatches &&
             (!this.app.generatingSessionId || this.app.generatingSessionId === replySessionId);
 
         if (!matchesGenerating && !matchesCurrentWhileGenerating) {

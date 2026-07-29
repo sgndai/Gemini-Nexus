@@ -95,7 +95,7 @@ export function normalizeUserAttachments(attachments) {
                 item.type || getDataUrlMime(item.base64),
                 item.base64
             );
-            return {
+            const normalized = {
                 base64: normalizeAttachmentDataUrl(item.base64, type),
                 type,
                 name:
@@ -103,6 +103,9 @@ export function normalizeUserAttachments(attachments) {
                         ? item.name
                         : createDefaultName(index, type),
             };
+            if (item.delivery === 'text') normalized.delivery = 'text';
+            if (typeof item.textContent === 'string') normalized.textContent = item.textContent;
+            return normalized;
         })
         .filter(Boolean);
 }

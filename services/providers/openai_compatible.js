@@ -41,6 +41,83 @@ function extractReasoningText(container = {}) {
         .join('');
 }
 
+export function buildOpenAIRequest(prompt, systemInstruction, history, config, files) {
+    let { baseUrl, apiKey, model } = config || {};
+    if (!baseUrl) throw new Error('Base URL is missing.');
+    if (!model) throw new Error('Model ID is missing.');
+
+    baseUrl = normalizeBaseUrl(baseUrl);
+    const useResponsesApi = config?.useResponsesApi === true;
+    const webSearch = config?.webSearch === true;
+    assertCurrentAttachmentsSupported(files);
+
+    const headers = {
+        'Content-Type': 'application/json',
+    };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    mergePlainObject(headers, config?.headers);
+
+    if (useResponsesApi) {
+        const hasImages = hasImageAttachmentsInRequest(
+            history,
+            files,
+            config?.attachmentCapabilities
+        );
+        const payload = {
+            model,
+            input: buildResponsesInput(prompt, history, files, config?.attachmentCapabilities),
+            stream: true,
+        };
+        if (hasImages && isXAIBaseUrl(baseUrl)) payload.store = false;
+        if (webSearch) {
+            payload.tools = [{ type: 'web_search' }];
+            payload.include = ['web_search_call.action.sources'];
+        }
+        if (systemInstruction) payload.instructions = systemInstruction;
+        if (config?.reasoningEffort) {
+            payload.reasoning = {
+                effort: config.reasoningEffort,
+                summary: 'detailed',
+            };
+        }
+        mergePlainObject(payload, config?.responsesPayload);
+        return {
+            provider: 'openai-compatible',
+            transport: 'responses',
+            model,
+            method: 'POST',
+            url: `${baseUrl}/responses`,
+            headers,
+            payload,
+        };
+    }
+
+    const payload = {
+        model,
+        messages: buildChatMessages(
+            prompt,
+            systemInstruction,
+            history,
+            files,
+            config?.attachmentCapabilities
+        ),
+        stream: true,
+    };
+    if (config?.reasoningEffort) payload.reasoning_effort = config.reasoningEffort;
+    if (webSearch) payload.web_search_options = {};
+    mergePlainObject(payload, config?.chatPayload);
+
+    return {
+        provider: 'openai-compatible',
+        transport: 'chat-completions',
+        model,
+        method: 'POST',
+        url: `${baseUrl}/chat/completions`,
+        headers,
+        payload,
+    };
+}
+
 /**
  * Sends a message using an OpenAI Compatible API.
  */
@@ -53,60 +130,20 @@ export async function sendOpenAIMessage(
     signal,
     onUpdate
 ) {
-    let { baseUrl, apiKey, model } = config;
-
-    if (!baseUrl) throw new Error('Base URL is missing.');
-    if (!model) throw new Error('Model ID is missing.');
-
-    baseUrl = normalizeBaseUrl(baseUrl);
-    const useResponsesApi = config?.useResponsesApi === true;
-    const webSearch = config?.webSearch === true;
-    assertCurrentAttachmentsSupported(files);
-    if (useResponsesApi) {
-        return sendOpenAIResponsesMessage(
-            prompt,
-            systemInstruction,
-            history,
-            { ...config, baseUrl, apiKey, model },
-            files,
-            signal,
-            onUpdate
-        );
+    const request = buildOpenAIRequest(prompt, systemInstruction, history, config, files);
+    if (request.transport === 'responses') {
+        return sendOpenAIResponsesMessage(request, signal, onUpdate);
     }
 
-    const url = `${baseUrl}/chat/completions`;
+    const webSearchLabel = config?.webSearch === true ? ' with Chat web search' : '';
+    debugLog(
+        `[OpenAI Compatible] Requesting ${request.model} at ${request.url}${webSearchLabel}...`
+    );
 
-    const payload = {
-        model: model,
-        messages: buildChatMessages(prompt, systemInstruction, history, files),
-        stream: true,
-    };
-
-    if (config.reasoningEffort) {
-        payload.reasoning_effort = config.reasoningEffort;
-    }
-
-    if (webSearch) {
-        payload.web_search_options = {};
-    }
-    mergePlainObject(payload, config.chatPayload);
-
-    const headers = {
-        'Content-Type': 'application/json',
-    };
-
-    if (apiKey) {
-        headers['Authorization'] = `Bearer ${apiKey}`;
-    }
-    mergePlainObject(headers, config.headers);
-
-    const webSearchLabel = webSearch ? ' with Chat web search' : '';
-    debugLog(`[OpenAI Compatible] Requesting ${model} at ${url}${webSearchLabel}...`);
-
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: headers,
-        body: JSON.stringify(payload),
+    const response = await fetch(request.url, {
+        method: request.method,
+        headers: request.headers,
+        body: JSON.stringify(request.payload),
         signal,
     });
 
@@ -166,61 +203,16 @@ export async function sendOpenAIMessage(
     };
 }
 
-async function sendOpenAIResponsesMessage(
-    prompt,
-    systemInstruction,
-    history,
-    config,
-    files,
-    signal,
-    onUpdate
-) {
-    const { baseUrl, apiKey, model } = config;
-    const url = `${baseUrl}/responses`;
-    const hasImages = hasImageAttachmentsInRequest(history, files);
-    const payload = {
-        model,
-        input: buildResponsesInput(prompt, history, files),
-        stream: true,
-    };
+async function sendOpenAIResponsesMessage(request, signal, onUpdate) {
+    const webSearchLabel = request.payload?.tools ? ' with web search' : '';
+    debugLog(
+        `[OpenAI Responses] Requesting ${request.model} at ${request.url}${webSearchLabel}...`
+    );
 
-    if (hasImages && isXAIBaseUrl(baseUrl)) {
-        payload.store = false;
-    }
-
-    if (config.webSearch === true) {
-        payload.tools = [{ type: 'web_search' }];
-        payload.include = ['web_search_call.action.sources'];
-    }
-
-    if (systemInstruction) {
-        payload.instructions = systemInstruction;
-    }
-
-    if (config.reasoningEffort) {
-        payload.reasoning = {
-            effort: config.reasoningEffort,
-            summary: 'detailed',
-        };
-    }
-    mergePlainObject(payload, config.responsesPayload);
-
-    const headers = {
-        'Content-Type': 'application/json',
-    };
-
-    if (apiKey) {
-        headers['Authorization'] = `Bearer ${apiKey}`;
-    }
-    mergePlainObject(headers, config.headers);
-
-    const webSearchLabel = config.webSearch === true ? ' with web search' : '';
-    debugLog(`[OpenAI Responses] Requesting ${model} at ${url}${webSearchLabel}...`);
-
-    const response = await fetch(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
+    const response = await fetch(request.url, {
+        method: request.method,
+        headers: request.headers,
+        body: JSON.stringify(request.payload),
         signal,
     });
 
