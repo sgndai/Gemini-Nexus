@@ -2,6 +2,7 @@ import { fetchRequestParams } from '../auth.js';
 import { uploadFile } from '../upload.js';
 import { parseGeminiLine } from '../parser.js';
 import {
+    assertAttachmentsWithinLimits,
     getNonImageAttachments,
     normalizeUserAttachments,
 } from '../../shared/attachments/index.js';
@@ -22,21 +23,25 @@ import {
 } from './shared/web_auth.js';
 
 export async function handleFileUploads(files, signal, uploadContext) {
+    assertAttachmentsWithinLimits(files);
     const normalizedFiles = normalizeUserAttachments(files);
     if (normalizedFiles.length === 0) return [];
 
-    debugLog(`[Gemini Web] Uploading ${normalizedFiles.length} files...`);
-    const fileList = await Promise.all(
-        normalizedFiles.map((file) =>
-            uploadFile(file, signal, uploadContext).then((uploadPath) => [
-                file.type && file.type.startsWith('image/')
-                    ? [uploadPath]
-                    : [uploadPath, 1],
-                file.name,
-            ])
-        )
-    );
-    debugLog('[Gemini Web] Files uploaded successfully');
+    const nonImageAttachments = getNonImageAttachments(normalizedFiles);
+    if (nonImageAttachments.length > 0) {
+        const names = nonImageAttachments.map((file) => file.name || file.type).join(', ');
+        throw new Error(
+            `Gemini Web Client currently supports image attachments only. Remove non-image files (${names}) or switch to Gemini Official API.`
+        );
+    }
+
+    debugLog(`[Gemini Web] Uploading ${normalizedFiles.length} images...`);
+    const fileList = [];
+    for (const file of normalizedFiles) {
+        const uploadPath = await uploadFile(file, signal, uploadContext);
+        fileList.push([[uploadPath], file.name]);
+    }
+    debugLog('[Gemini Web] Image uploads completed');
     return fileList;
 }
 

@@ -56,6 +56,7 @@ export function initAppMode() {
                     inputFn: document.getElementById('prompt'),
                 },
                 {
+                    onError: (message) => ui.updateStatus(message),
                     onUrlDrop: (url) => {
                         ui.updateStatus(t('loadingImage'));
                         sendToBackground({ action: 'FETCH_IMAGE', url });

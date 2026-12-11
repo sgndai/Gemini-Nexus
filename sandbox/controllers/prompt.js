@@ -2,9 +2,12 @@ import { appendMessage } from '../render/message.js';
 import { sendToBackground, saveSessionsToStorage } from '../../shared/messaging/index.js';
 import { t } from '../core/i18n.js';
 import {
+    assertAttachmentsWithinLimits,
+    getNonImageAttachments,
     normalizeMessageImages,
     normalizeUserAttachments,
 } from '../../shared/attachments/index.js';
+import { getWebModelHeaderConfig } from '../../shared/models/web_models.js';
 import { getLiveArtifactsSystemInstruction } from '../core/live_artifacts.js';
 
 // Idle (no stream / tool activity) budget before the UI treats a run as stuck.
@@ -257,6 +260,29 @@ export class PromptController {
                 sessionId: this.app.generatingSessionId,
             });
             return;
+        }
+
+        if (this.imageManager.hasPendingFileReads?.()) {
+            this.ui.updateStatus(t('attachmentReadInProgress'));
+            return;
+        }
+
+        try {
+            assertAttachmentsWithinLimits(files);
+        } catch (error) {
+            this.ui.updateStatus(error?.message || t('attachmentTooLarge'));
+            return;
+        }
+
+        if (this.getConnectionProvider() === 'web') {
+            if (getNonImageAttachments(files).length > 0) {
+                this.ui.updateStatus(t('webDocumentUploadUnverified'));
+                return;
+            }
+            if (!getWebModelHeaderConfig(this.app.getSelectedModel())) {
+                this.ui.updateStatus(t('webModelRouteUnverified'));
+                return;
+            }
         }
 
         if (!text && files.length === 0) {

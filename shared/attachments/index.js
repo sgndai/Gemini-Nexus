@@ -19,7 +19,7 @@ const IMAGE_SIGNATURES = [
 ];
 
 export const MAX_ATTACHMENTS_COUNT = 10;
-const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
 export function estimateDataUrlBytes(dataUrl) {
     if (typeof dataUrl !== 'string') return 0;
@@ -49,13 +49,35 @@ function inferImageMimeFromDataUrl(dataUrl) {
     return match ? match.type : null;
 }
 
-function normalizeAttachmentType(type, dataUrl) {
+const EXTENSION_MIME_TYPES = {
+    css: 'text/css',
+    csv: 'text/csv',
+    html: 'text/html',
+    js: 'text/javascript',
+    json: 'application/json',
+    md: 'text/markdown',
+    pdf: 'application/pdf',
+    py: 'text/x-python',
+    txt: 'text/plain',
+    xml: 'application/xml',
+};
+
+function inferMimeTypeFromName(name) {
+    const extension = String(name || '').split('.').pop()?.toLowerCase();
+    return EXTENSION_MIME_TYPES[extension] || null;
+}
+
+function normalizeAttachmentType(type, dataUrl, name = '') {
     const normalizedType = typeof type === 'string' ? type.trim() : '';
     if (normalizedType && normalizedType !== 'application/octet-stream') {
         return normalizedType;
     }
-
-    return inferImageMimeFromDataUrl(dataUrl) || normalizedType || 'application/octet-stream';
+    return (
+        inferImageMimeFromDataUrl(dataUrl) ||
+        inferMimeTypeFromName(name) ||
+        normalizedType ||
+        'application/octet-stream'
+    );
 }
 
 function normalizeAttachmentDataUrl(dataUrl, type) {
@@ -104,7 +126,8 @@ export function normalizeUserAttachments(attachments) {
 
             const type = normalizeAttachmentType(
                 item.type || getDataUrlMime(item.base64),
-                item.base64
+                item.base64,
+                item.name
             );
             return {
                 base64: normalizeAttachmentDataUrl(item.base64, type),

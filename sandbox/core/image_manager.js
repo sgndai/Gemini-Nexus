@@ -1,3 +1,10 @@
+import {
+    MAX_ATTACHMENTS_COUNT,
+    MAX_ATTACHMENT_BYTES,
+    assertAttachmentsWithinLimits,
+} from '../../shared/attachments/index.js';
+import { t } from './i18n.js';
+
 export class ImageManager {
     constructor(elements, callbacks = {}) {
         this.imageInput = elements.imageInput;
@@ -6,6 +13,8 @@ export class ImageManager {
         this.inputFn = elements.inputFn;
 
         this.onUrlDrop = callbacks.onUrlDrop;
+        this.onError = typeof callbacks.onError === 'function' ? callbacks.onError : null;
+        this.pendingFileReads = 0;
         this.onFilesChanged =
             typeof callbacks.onFilesChanged === 'function' ? callbacks.onFilesChanged : null;
 
@@ -194,12 +203,44 @@ export class ImageManager {
 
     handleFile(file) {
         if (!file) return;
+        if (this.files.length + this.pendingFileReads >= MAX_ATTACHMENTS_COUNT) {
+            this.onError?.(t('attachmentCountExceeded'));
+            return;
+        }
+        if (Number(file.size) > MAX_ATTACHMENT_BYTES) {
+            this.onError?.(t('attachmentTooLarge'));
+            return;
+        }
 
+        this.pendingFileReads += 1;
+        this._notifyFilesChanged();
         const reader = new FileReader();
+        const finishRead = () => {
+            this.pendingFileReads = Math.max(0, this.pendingFileReads - 1);
+            this._notifyFilesChanged();
+        };
         reader.onload = (event) => {
+            finishRead();
+            if (typeof event.target?.result !== 'string') {
+                this.onError?.(t('attachmentReadFailed'));
+                return;
+            }
             this.addFile(event.target.result, file.type, file.name);
         };
-        reader.readAsDataURL(file);
+        reader.onerror = () => {
+            finishRead();
+            this.onError?.(t('attachmentReadFailed'));
+        };
+        reader.onabort = () => {
+            finishRead();
+            this.onError?.(t('attachmentReadFailed'));
+        };
+        try {
+            reader.readAsDataURL(file);
+        } catch {
+            finishRead();
+            this.onError?.(t('attachmentReadFailed'));
+        }
     }
 
     // Used by background response handler or direct file input
@@ -208,9 +249,17 @@ export class ImageManager {
     }
 
     addFile(base64, type, name) {
-        this.files.push({ base64, type, name });
+        const attachment = { base64, type, name };
+        try {
+            assertAttachmentsWithinLimits([...this.files, attachment]);
+        } catch (error) {
+            this.onError?.(error?.message || t('attachmentTooLarge'));
+            return false;
+        }
+        this.files.push(attachment);
         this._render();
         this.inputFn.focus();
+        return true;
     }
 
     removeFile(index) {
@@ -225,6 +274,10 @@ export class ImageManager {
 
     getFiles() {
         return [...this.files];
+    }
+
+    hasPendingFileReads() {
+        return this.pendingFileReads > 0;
     }
 
     _notifyFilesChanged() {
