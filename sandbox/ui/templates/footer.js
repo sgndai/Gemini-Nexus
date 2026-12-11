@@ -11,6 +11,7 @@ export const FooterTemplate = `
 
             <div class="composer-textarea-shell">
                 <textarea id="prompt" data-i18n-placeholder="askPlaceholder" rows="1"></textarea>
+                <div id="skill-mention-menu" class="tools-menu" role="listbox" aria-label="Skills" hidden></div>
             </div>
 
             <div class="composer-actions">

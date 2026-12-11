@@ -25,12 +25,19 @@ export function initAppMode() {
     (async () => {
         try {
             // Load the heavier application modules after the shell is visible.
-            const [{ ImageManager }, { SessionManager }, { UIController }, { AppController }] =
+            const [
+                { ImageManager },
+                { SessionManager },
+                { UIController },
+                { AppController },
+                { SkillMentionPicker },
+            ] =
                 await Promise.all([
                     import('../core/image_manager.js'),
                     import('../core/session_manager.js'),
                     import('../ui/ui_controller.js'),
                     import('../controllers/app_controller.js'),
+                    import('../ui/skill_mention_picker.js'),
                 ]);
 
             const sessionManager = new SessionManager();
@@ -68,6 +75,12 @@ export function initAppMode() {
             );
 
             const app = new AppController(sessionManager, ui, imageManager);
+            new SkillMentionPicker(
+                ui.inputFn,
+                document.getElementById('skill-mention-menu'),
+                () => ui.settings.connectionData?.webSkills || [],
+                () => ui.settings.connectionData?.webSkillsState || 'unavailable'
+            );
 
             // Bind click handlers before flushing queued parent messages so a
             // restore-handler failure cannot leave the shell with dead buttons.
