@@ -6,6 +6,7 @@ import {
     createDefaultMcpServer,
     getConnectionProvider,
     getWebAccountIndex,
+    getWebAccountIndices,
     getDefaultMcpUrlForTransport,
     getSelectedModelForProvider,
 } from './connection.js';
@@ -19,6 +20,7 @@ describe('connection settings helpers', () => {
             webThinkingLevel: 'minimal',
             webTemporaryChat: false,
             webAccountIndex: '0',
+            webAccountIndices: ['0'],
             webModels: [],
             webSkills: [],
             webCapabilitiesUpdatedAt: null,
@@ -127,7 +129,10 @@ describe('connection settings helpers', () => {
     it('normalizes provider and selected model fallback values', () => {
         expect(getConnectionProvider({ geminiUseOfficialApi: true })).toBe('official');
         expect(getConnectionProvider({})).toBe('web');
+        expect(getWebAccountIndices({ geminiAccountIndices: '2, 0, 1' })).toEqual(['2', '0', '1']);
         expect(getWebAccountIndex({ geminiAccountIndices: '2, 0, 1' })).toBe('2');
+        expect(getWebAccountIndex({ geminiAccountIndices: '2, 0, 1', geminiWebAccountIndex: '1' })).toBe('1');
+        expect(getWebAccountIndex({ geminiAccountIndices: '2, 0, 1', geminiWebAccountIndex: '9' })).toBe('2');
         expect(getWebAccountIndex({ geminiAccountIndices: 'invalid, 3' })).toBe('3');
         expect(getWebAccountIndex({ geminiAccountIndices: '' })).toBe('0');
         expect(getSelectedModelForProvider({}, 'openai')).toBe('openai_custom');
@@ -141,6 +146,7 @@ describe('connection settings helpers', () => {
         expect(CONNECTION_STORAGE_KEYS).toContain('geminiWebThinkingLevel');
         expect(CONNECTION_STORAGE_KEYS).toContain('geminiWebTemporaryChat');
         expect(CONNECTION_STORAGE_KEYS).toContain('geminiAccountIndices');
+        expect(CONNECTION_STORAGE_KEYS).toContain('geminiWebAccountIndex');
         expect(CONNECTION_STORAGE_KEYS).toContain('geminiWebModelCatalogByAccount');
         expect(CONNECTION_STORAGE_KEYS).toContain('geminiWebSkillsByAccount');
         expect(CONNECTION_STORAGE_KEYS).toContain('geminiOpenaiSelectedModel');
@@ -157,6 +163,7 @@ describe('connection settings helpers', () => {
                 provider: 'openai',
                 webThinkingLevel: 'minimal',
                 webTemporaryChat: true,
+                webAccountIndex: '1',
                 openaiBaseUrl: 'https://api.example.test/v1',
                 openaiApiKey: 'sk-test',
                 openaiModel: 'gpt-5',
@@ -181,6 +188,7 @@ describe('connection settings helpers', () => {
                 geminiUseOfficialApi: false,
                 geminiWebThinkingLevel: 'minimal',
                 geminiWebTemporaryChat: true,
+                geminiWebAccountIndex: '1',
                 geminiOpenaiBaseUrl: 'https://api.example.test/v1',
                 geminiOpenaiApiKey: 'sk-test',
                 geminiOpenaiModel: 'gpt-5',

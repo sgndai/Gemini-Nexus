@@ -28,6 +28,7 @@ export const CONNECTION_STORAGE_KEYS = [
     'geminiWebThinkingLevel',
     'geminiWebTemporaryChat',
     'geminiAccountIndices',
+    'geminiWebAccountIndex',
     'geminiWebModelCatalogByAccount',
     'geminiWebSkillsByAccount',
     'geminiWebCapabilitiesUpdatedAtByAccount',
@@ -70,16 +71,19 @@ export function getOpenAIWebSearchStorageKeys({ includeLegacyFallbacks = false }
         : GEMINI_OPENAI_WEB_SEARCH_KEYS;
 }
 
-export function getWebAccountIndex(storageData = {}) {
-    const firstIndex = String(storageData.geminiAccountIndices || '0')
+export function getWebAccountIndices(storageData = {}) {
+    const parsed = String(storageData.geminiAccountIndices || '0')
         .split(',')
         .map((value) => value.trim())
-        .find(
-            (value) =>
-                value.length > 0 &&
-                [...value].every((character) => character >= '0' && character <= '9')
-        );
-    return firstIndex || '0';
+        .filter((value) => value.length > 0 && [...value].every((character) => character >= '0' && character <= '9'));
+    const unique = [...new Set(parsed)];
+    return unique.length > 0 ? unique : ['0'];
+}
+
+export function getWebAccountIndex(storageData = {}) {
+    const indices = getWebAccountIndices(storageData);
+    const selected = String(storageData.geminiWebAccountIndex ?? '').trim();
+    return indices.includes(selected) ? selected : indices[0];
 }
 export function getConnectionProvider(storageData = {}) {
     return (
@@ -112,6 +116,7 @@ export function createConnectionSettingsPayload(storageData = {}, options = {}) 
         storageData,
         getOpenAIWebSearchStorageKeys(options)
     );
+    const webAccountIndices = getWebAccountIndices(storageData);
     const webAccountIndex = getWebAccountIndex(storageData);
     const webModelCatalog = storageData.geminiWebModelCatalogByAccount?.[webAccountIndex];
     const webSkills = storageData.geminiWebSkillsByAccount?.[webAccountIndex];
@@ -125,6 +130,7 @@ export function createConnectionSettingsPayload(storageData = {}, options = {}) 
         webThinkingLevel: normalizeWebThinkingLevel(storageData.geminiWebThinkingLevel),
         webTemporaryChat: storageData.geminiWebTemporaryChat === true,
         webAccountIndex,
+        webAccountIndices,
         webModels: Array.isArray(webModelCatalog) ? webModelCatalog : [],
         webSkills: Array.isArray(webSkills) ? webSkills : [],
         webCapabilitiesUpdatedAt,
@@ -157,6 +163,7 @@ export function createConnectionStorageUpdate(payload = {}) {
         geminiUseOfficialApi: payload.provider === 'official',
         geminiWebThinkingLevel: normalizeWebThinkingLevel(payload.webThinkingLevel),
         geminiWebTemporaryChat: payload.webTemporaryChat === true,
+        geminiWebAccountIndex: String(payload.webAccountIndex || '0'),
         geminiOfficialBaseUrl: payload.officialBaseUrl || DEFAULT_OFFICIAL_BASE_URL,
         geminiApiKey: payload.apiKey || '',
         geminiOfficialModel: payload.officialModel || DEFAULT_OFFICIAL_MODELS,

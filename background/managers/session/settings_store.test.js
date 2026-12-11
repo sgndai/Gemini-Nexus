@@ -71,9 +71,14 @@ describe('getConnectionSettings', () => {
     });
 
     it('uses the first configured Google account index for Gemini Web requests', async () => {
-        storedSettings = { geminiProvider: 'web', geminiAccountIndices: '2, 0, 1' };
+        storedSettings = {
+            geminiProvider: 'web',
+            geminiAccountIndices: '2, 0, 1',
+            geminiWebAccountIndex: '1',
+        };
         const settings = await getConnectionSettings();
-        expect(settings.webAccountIndex).toBe('2');
+        expect(settings.webAccountIndex).toBe('1');
+        expect(settings.webAccountIndices).toEqual(['2', '0', '1']);
         expect(settings.webModels).toEqual([]);
         expect(settings.webSkills).toEqual([]);
         expect(chrome.storage.local.set).not.toHaveBeenCalled();
