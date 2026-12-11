@@ -7,6 +7,7 @@ import {
     getConnectionProvider,
     getWebAccountIndex,
     getWebAccountIndices,
+    getWebCapabilityCache,
     getDefaultMcpUrlForTransport,
     getSelectedModelForProvider,
 } from './connection.js';
@@ -24,6 +25,10 @@ describe('connection settings helpers', () => {
             webModels: [],
             webSkills: [],
             webCapabilitiesUpdatedAt: null,
+            webModelsUpdatedAt: null,
+            webSkillsUpdatedAt: null,
+            webModelsState: 'unavailable',
+            webSkillsState: 'unavailable',
             openaiSelectedModel: '',
             officialBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
             apiKey: '',
