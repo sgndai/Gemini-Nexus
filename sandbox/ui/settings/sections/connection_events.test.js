@@ -82,6 +82,7 @@ describe('bindConnectionSectionEvents', () => {
         const { section } = createSectionHarness();
         const button = document.createElement('button');
         section.elements.webCapabilitiesRefresh = button;
+        section.setWebCapabilitiesStatus = vi.fn();
 
         bindConnectionSectionEvents(section);
         button.click();

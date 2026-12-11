@@ -65,6 +65,7 @@ describe('PromptPreviewHandler', () => {
         const sendResponse = vi.fn();
         const payload = request({
             includePageContext: true,
+            skillNames: ['generate-fresh-ideas'],
             files: [
                 {
                     name: 'notes.txt',
@@ -84,6 +85,7 @@ describe('PromptPreviewHandler', () => {
             preview: {
                 modelMode: 1,
                 thinkingLevel: 'medium',
+                skillNames: ['generate-fresh-ideas'],
                 nativeThinkingLevel: 4,
                 temporaryChat: true,
                 historyMessages: 2,
