@@ -113,7 +113,9 @@ export class ConnectionSection {
                 ? String(data.webAccountIndex)
                 : indices[0];
         }
-        if (data?.webCapabilitiesUpdatedAt) {
+        if (data?.webModelsState === 'stale' || data?.webSkillsState === 'stale') {
+            this.setWebCapabilitiesStatus(t('webCapabilitiesStale'));
+        } else if (data?.webCapabilitiesUpdatedAt) {
             this.setWebCapabilitiesStatus(t('webCapabilitiesCached'));
         }
         if (officialWebSearchEnabled)

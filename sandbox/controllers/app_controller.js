@@ -471,7 +471,8 @@ export class AppController {
                 return;
             }
             if (payload.action === 'WEB_CAPABILITIES_REFRESH_RESULT') {
-                this.ui.settings.updateWebCapabilitiesRefreshResult(payload);
+                const updated = this.ui.settings.updateWebCapabilitiesRefreshResult(payload);
+                if (updated) this.ui.updateModelList(this.ui.settings.connectionData);
                 return;
             }
             if (payload.action === 'PROMPT_PREVIEW_RESULT') {

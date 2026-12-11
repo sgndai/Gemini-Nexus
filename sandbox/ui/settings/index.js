@@ -469,7 +469,7 @@ export class SettingsController {
             !this.view.connection ||
             typeof this.view.connection.setWebCapabilitiesStatus !== 'function'
         ) {
-            return;
+            return false;
         }
         if (!result || result.ok !== true) {
             const errorMessage = result && result.error ? result.error : t('webCapabilitiesFailed');
@@ -477,8 +477,34 @@ export class SettingsController {
                 formatT('webCapabilitiesFailedWithError', { error: errorMessage }),
                 true
             );
-            return;
+            return false;
         }
+
+        const connectionData = this.connectionData || {};
+        if (
+            result.accountIndex !== undefined &&
+            String(result.accountIndex) !== String(connectionData.webAccountIndex || '0')
+        ) {
+            return false;
+        }
+
+        if (Array.isArray(result.models)) connectionData.webModels = result.models;
+        if (Array.isArray(result.skills)) connectionData.webSkills = result.skills;
+        if (result.modelsState) connectionData.webModelsState = result.modelsState;
+        if (result.skillsState) connectionData.webSkillsState = result.skillsState;
+        if (result.modelsUpdatedAt !== undefined) {
+            connectionData.webModelsUpdatedAt = result.modelsUpdatedAt;
+        }
+        if (result.skillsUpdatedAt !== undefined) {
+            connectionData.webSkillsUpdatedAt = result.skillsUpdatedAt;
+        }
+        connectionData.webCapabilitiesUpdatedAt =
+            Math.max(
+                Number(result.modelsUpdatedAt) || 0,
+                Number(result.skillsUpdatedAt) || 0
+            ) || connectionData.webCapabilitiesUpdatedAt || null;
+        this.connectionData = connectionData;
+
         const status = result.skillsWarning
             ? formatT('webCapabilitiesPartial', {
                   models: result.modelCount || 0,
@@ -486,9 +512,11 @@ export class SettingsController {
               })
             : formatT('webCapabilitiesUpdated', {
                   models: result.modelCount || 0,
+                  verified: result.verifiedModelCount || 0,
                   skills: result.skillCount || 0,
               });
         this.view.connection.setWebCapabilitiesStatus(status);
+        return true;
     }
 
     updateProviderModelsResult(result) {
