@@ -32,6 +32,8 @@ export const CONNECTION_STORAGE_KEYS = [
     'geminiWebModelCatalogByAccount',
     'geminiWebSkillsByAccount',
     'geminiWebCapabilitiesUpdatedAtByAccount',
+    'geminiWebModelsUpdatedAtByAccount',
+    'geminiWebSkillsUpdatedAtByAccount',
     'geminiOfficialBaseUrl',
     'geminiApiKey',
     'geminiOfficialModel',
@@ -58,6 +60,40 @@ const GEMINI_OPENAI_WEB_SEARCH_KEYS = {
     webSearchKey: 'geminiOpenaiWebSearch',
     webSearchModeKey: 'geminiOpenaiWebSearchMode',
 };
+
+export const WEB_CAPABILITY_CACHE_TTL_MS = 10 * 60 * 1000;
+
+function getWebCacheState(entries, updatedAt, now) {
+    if (!Array.isArray(entries) || !Number.isFinite(updatedAt) || updatedAt <= 0) {
+        return 'unavailable';
+    }
+    return now - updatedAt <= WEB_CAPABILITY_CACHE_TTL_MS ? 'ready' : 'stale';
+}
+
+export function getWebCapabilityCache(
+    storageData = {},
+    accountIndex = getWebAccountIndex(storageData),
+    now = Date.now()
+) {
+    const models = storageData.geminiWebModelCatalogByAccount?.[accountIndex];
+    const skills = storageData.geminiWebSkillsByAccount?.[accountIndex];
+    const legacyUpdatedAt =
+        Number(storageData.geminiWebCapabilitiesUpdatedAtByAccount?.[accountIndex]) || null;
+    const modelsUpdatedAt =
+        Number(storageData.geminiWebModelsUpdatedAtByAccount?.[accountIndex]) || legacyUpdatedAt;
+    const skillsUpdatedAt =
+        Number(storageData.geminiWebSkillsUpdatedAtByAccount?.[accountIndex]) || legacyUpdatedAt;
+
+    return {
+        webModels: Array.isArray(models) ? models : [],
+        webSkills: Array.isArray(skills) ? skills : [],
+        webModelsUpdatedAt: modelsUpdatedAt,
+        webSkillsUpdatedAt: skillsUpdatedAt,
+        webModelsState: getWebCacheState(models, modelsUpdatedAt, now),
+        webSkillsState: getWebCacheState(skills, skillsUpdatedAt, now),
+        webCapabilitiesUpdatedAt: legacyUpdatedAt || modelsUpdatedAt || skillsUpdatedAt || null,
+    };
+}
 
 const LEGACY_OPENAI_WEB_SEARCH_KEYS = {
     fallbackUseResponsesApiKey: 'openaiUseResponsesApi',
@@ -118,10 +154,7 @@ export function createConnectionSettingsPayload(storageData = {}, options = {}) 
     );
     const webAccountIndices = getWebAccountIndices(storageData);
     const webAccountIndex = getWebAccountIndex(storageData);
-    const webModelCatalog = storageData.geminiWebModelCatalogByAccount?.[webAccountIndex];
-    const webSkills = storageData.geminiWebSkillsByAccount?.[webAccountIndex];
-    const webCapabilitiesUpdatedAt =
-        storageData.geminiWebCapabilitiesUpdatedAtByAccount?.[webAccountIndex] || null;
+    const webCapabilityCache = getWebCapabilityCache(storageData, webAccountIndex);
 
     return {
         provider,
@@ -131,9 +164,7 @@ export function createConnectionSettingsPayload(storageData = {}, options = {}) 
         webTemporaryChat: storageData.geminiWebTemporaryChat === true,
         webAccountIndex,
         webAccountIndices,
-        webModels: Array.isArray(webModelCatalog) ? webModelCatalog : [],
-        webSkills: Array.isArray(webSkills) ? webSkills : [],
-        webCapabilitiesUpdatedAt,
+        ...webCapabilityCache,
         openaiSelectedModel: storageData.geminiOpenaiSelectedModel || '',
         officialBaseUrl: storageData.geminiOfficialBaseUrl || DEFAULT_OFFICIAL_BASE_URL,
         apiKey: storageData.geminiApiKey || '',

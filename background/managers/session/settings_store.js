@@ -10,6 +10,7 @@ import {
     getOpenAIWebSearchStorageKeys,
     getWebAccountIndex,
     getWebAccountIndices,
+    getWebCapabilityCache,
     CONNECTION_STORAGE_KEYS,
 } from '../../../shared/settings/connection.js';
 import { normalizeWebThinkingLevel } from '../../../shared/models/web_thinking.js';
@@ -96,14 +97,7 @@ export async function getConnectionSettings(options = {}) {
         webTemporaryChat: stored.geminiWebTemporaryChat === true,
         webAccountIndex: getWebAccountIndex(stored),
         webAccountIndices: getWebAccountIndices(stored),
-        webModels: Array.isArray(stored.geminiWebModelCatalogByAccount?.[getWebAccountIndex(stored)])
-            ? stored.geminiWebModelCatalogByAccount[getWebAccountIndex(stored)]
-            : [],
-        webSkills: Array.isArray(stored.geminiWebSkillsByAccount?.[getWebAccountIndex(stored)])
-            ? stored.geminiWebSkillsByAccount[getWebAccountIndex(stored)]
-            : [],
-        webCapabilitiesUpdatedAt:
-            stored.geminiWebCapabilitiesUpdatedAtByAccount?.[getWebAccountIndex(stored)] || null,
+        ...getWebCapabilityCache(stored, getWebAccountIndex(stored)),
         officialBaseUrl: stored.geminiOfficialBaseUrl || DEFAULT_OFFICIAL_BASE_URL,
         apiKey: activeApiKey,
         officialModel: stored.geminiOfficialModel || DEFAULT_OFFICIAL_MODELS,
