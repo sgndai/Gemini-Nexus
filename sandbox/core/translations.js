@@ -34,6 +34,8 @@ export const translations = {
         requestPreviewUnavailable: 'Request preview could not be prepared.',
         requestPreviewUnsupportedAttachments:
             'The Web provider cannot currently send the non-image attachments listed below.',
+        requestPreviewModelUnverified: 'The selected model is visible in the account directory, but its request route is unverified.',
+        requestPreviewSkillUnverified: 'Skill references remain plain text; native Skills execution is unverified.',
         requestPreviewCopied: 'Preview copied.',
         requestPreviewCopyFailed: 'Could not copy the preview.',
         toolsMoreTooltip: 'More tools',
@@ -393,6 +395,8 @@ export const translations = {
         requestPreviewWebOnly: '请求预览目前支持 Gemini Web 渠道。',
         requestPreviewUnavailable: '无法生成请求预览。',
         requestPreviewUnsupportedAttachments: 'Web 渠道目前无法发送下方标记为不支持的非图片附件。',
+        requestPreviewModelUnverified: '当前账户目录中已发现该模型，但其请求路由尚未验证。',
+        requestPreviewSkillUnverified: 'Skills 引用目前作为普通文本发送，原生 Skills 执行协议尚未验证。',
         requestPreviewCopied: '已复制预览。',
         requestPreviewCopyFailed: '复制预览失败。',
         toolsMoreTooltip: '更多工具',

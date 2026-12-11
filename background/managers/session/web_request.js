@@ -1,5 +1,11 @@
-import { describeMessageAttachmentMarkers } from '../../../shared/attachments/index.js';
+import {
+    describeMessageAttachmentMarkers,
+    estimateDataUrlBytes,
+    normalizeUserAttachments,
+} from '../../../shared/attachments/index.js';
 import { normalizeWebThinkingLevelForModel } from '../../../shared/models/web_thinking.js';
+import { getWebModelHeaderConfig } from '../../../shared/models/web_models.js';
+import { createSkillPlan } from '../../../shared/skills/references.js';
 
 function compactWebHistoryText(text) {
     return String(text || '').trim();
@@ -52,5 +58,50 @@ export function prepareWebRequest(request, settings, history) {
     if (request.webTemporaryChat === true || settings.webTemporaryChat === true) {
         webOptions.temporaryChat = true;
     }
-    return { fullText, webOptions };
+
+    const modelConfig = getWebModelHeaderConfig(request.model);
+    const discoveredModel = (Array.isArray(settings.webModels) ? settings.webModels : []).find(
+        (model) => model?.value === request.model
+    );
+    const modelPlan = {
+        model: request.model,
+        label: discoveredModel?.label || request.model,
+        routeState: modelConfig ? 'verified' : discoveredModel?.routeState || 'unverified',
+        mode: modelConfig?.mode ?? null,
+        route: modelConfig
+            ? {
+                  hash: modelConfig.hash,
+                  mode: modelConfig.mode,
+                  legacyMode: modelConfig.legacyMode ?? modelConfig.mode,
+              }
+            : null,
+        allowedThinkingLevels:
+            discoveredModel?.routeState === 'verified' && Array.isArray(discoveredModel.allowedThinkingLevels)
+                ? discoveredModel.allowedThinkingLevels
+                : [],
+    };
+    const attachmentPlan = normalizeUserAttachments(request.files).map((attachment) => {
+        const isImage = attachment.type.startsWith('image/');
+        return {
+            name: attachment.name,
+            type: attachment.type,
+            sizeBytes: estimateDataUrlBytes(attachment.base64),
+            state: isImage ? 'verified-image-upload' : 'unverified-document-upload',
+            supported: isImage,
+        };
+    });
+    const skillPlan = createSkillPlan(
+        request.text,
+        settings.webSkills,
+        settings.webSkillsState || 'unavailable'
+    );
+    const capabilityRevision = {
+        accountIndex: settings.webAccountIndex || '0',
+        modelsUpdatedAt: settings.webModelsUpdatedAt || null,
+        skillsUpdatedAt: settings.webSkillsUpdatedAt || null,
+        modelsState: settings.webModelsState || 'unavailable',
+        skillsState: settings.webSkillsState || 'unavailable',
+    };
+
+    return { fullText, webOptions, modelPlan, attachmentPlan, skillPlan, capabilityRevision };
 }

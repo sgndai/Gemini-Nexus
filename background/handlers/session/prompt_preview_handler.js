@@ -60,26 +60,33 @@ export class PromptPreviewHandler {
         );
 
         const modelConfig = getWebModelHeaderConfig(request.model);
-        if (!modelConfig) return { status: 'unsupported', reason: 'model' };
-        const thinkingLevel = normalizeWebThinkingLevelForModel(
-            request.model,
-            webOptions.thinkingLevel
-        );
-        const attachments = normalizeUserAttachments(request.files).map((attachment) => ({
+        const thinkingLevel = modelConfig
+            ? normalizeWebThinkingLevelForModel(request.model, webOptions.thinkingLevel)
+            : null;
+        const attachments = built.attachmentPlan.map((attachment) => ({
             name: attachment.name,
             type: attachment.type,
-            supported: attachment.type.startsWith('image/'),
+            sizeBytes: attachment.sizeBytes,
+            supported: attachment.supported,
+            state: attachment.state,
         }));
 
         return {
             status: 'success',
             preview: {
                 provider: 'web',
+                accountIndex: built.capabilityRevision.accountIndex,
                 model: request.model,
-                modelMode: modelConfig.mode,
+                modelMode: modelConfig?.mode ?? null,
+                modelPlan: built.modelPlan,
                 thinkingLevel,
-                nativeThinkingLevel: getWebNativeThinkingLevel(request.model, thinkingLevel),
+                nativeThinkingLevel: modelConfig
+                    ? getWebNativeThinkingLevel(request.model, thinkingLevel)
+                    : null,
                 temporaryChat: webOptions.temporaryChat === true,
+                skillPlan: built.skillPlan,
+                attachmentPlan: built.attachmentPlan,
+                capabilityRevision: built.capabilityRevision,
                 historyMessages: history.length,
                 attachments,
                 text: fullText,
