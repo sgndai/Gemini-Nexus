@@ -20,6 +20,10 @@ export const ConnectionSettingsTemplate = `
             </select>
 
             <div id="web-fields" class="settings-stack settings-section-offset">
+                <div class="setting-field">
+                    <label for="web-account-index-select" data-i18n="webAccount">Google account</label>
+                    <select id="web-account-index-select" class="settings-input settings-select"></select>
+                </div>
                 <div class="setting-panel-row">
                     <div class="setting-panel-header">
                         <h5 data-i18n="webTemporaryChat">Temporary chat</h5>

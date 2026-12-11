@@ -34,6 +34,7 @@ describe('settings save helpers', () => {
                 {
                     provider: 'openai',
                     webTemporaryChat: true,
+                    webAccountIndex: '1',
                     openaiModel: 'gpt-5,gpt-5-mini',
                     openaiUseResponsesApi: true,
                     openaiWebSearch: true,
@@ -44,6 +45,7 @@ describe('settings save helpers', () => {
         ).toMatchObject({
             provider: 'openai',
             webThinkingLevel: 'minimal',
+            webAccountIndex: '1',
             webTemporaryChat: true,
             openaiModel: 'gpt-5,gpt-5-mini',
             openaiSelectedModel: 'gpt-5-mini',

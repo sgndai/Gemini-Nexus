@@ -74,6 +74,7 @@ export class ConnectionSection {
             officialModel,
             thinkingLevelSelect,
             webTemporaryChat,
+            webAccountSelect,
             officialWebSearchEnabled,
             openaiBaseUrl,
             openaiApiKey,
@@ -97,6 +98,21 @@ export class ConnectionSection {
         if (thinkingLevelSelect)
             thinkingLevelSelect.value = data?.thinkingLevel || DEFAULT_THINKING_LEVEL;
         if (webTemporaryChat) webTemporaryChat.checked = data?.webTemporaryChat === true;
+        if (webAccountSelect) {
+            const indices = Array.isArray(data?.webAccountIndices) && data.webAccountIndices.length > 0
+                ? data.webAccountIndices.map(String)
+                : ['0'];
+            webAccountSelect.replaceChildren();
+            for (const index of indices) {
+                const option = document.createElement('option');
+                option.value = index;
+                option.textContent = index;
+                webAccountSelect.appendChild(option);
+            }
+            webAccountSelect.value = indices.includes(String(data?.webAccountIndex))
+                ? String(data.webAccountIndex)
+                : indices[0];
+        }
         if (data?.webCapabilitiesUpdatedAt) {
             this.setWebCapabilitiesStatus(t('webCapabilitiesCached'));
         }
@@ -196,6 +212,7 @@ export class ConnectionSection {
             officialModel: officialModel ? officialModel.value.trim() : DEFAULT_OFFICIAL_MODELS,
             thinkingLevel: thinkingLevelSelect ? thinkingLevelSelect.value : DEFAULT_THINKING_LEVEL,
             webTemporaryChat: webTemporaryChat ? webTemporaryChat.checked === true : false,
+            webAccountIndex: webAccountSelect ? webAccountSelect.value : '0',
             officialWebSearch: officialWebSearchEnabled
                 ? officialWebSearchEnabled.checked === true
                 : false,

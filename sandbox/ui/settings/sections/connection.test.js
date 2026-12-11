@@ -194,10 +194,12 @@ describe('ConnectionSection provider visibility', () => {
         const providerSelect = document.createElement('select');
         providerSelect.innerHTML = '<option value="web">Web</option>';
         const webTemporaryChat = document.createElement('input');
+        const webAccountSelect = document.createElement('select');
         webTemporaryChat.type = 'checkbox';
         section.elements = {
             providerSelect,
             webTemporaryChat,
+            webAccountSelect,
         };
         section.mcpServers = [];
         section.mcpActiveServerId = null;
@@ -207,12 +209,19 @@ describe('ConnectionSection provider visibility', () => {
         section.setMcpTestStatus = () => {};
         section._saveCurrentServerEdits = () => {};
 
-        section.setData({ provider: 'web', webTemporaryChat: true });
+        section.setData({
+            provider: 'web',
+            webTemporaryChat: true,
+            webAccountIndex: '1',
+            webAccountIndices: ['0', '1'],
+        });
 
         expect(webTemporaryChat.checked).toBe(true);
+        expect(webAccountSelect.value).toBe('1');
         expect(section.getData()).toMatchObject({
             provider: 'web',
             webTemporaryChat: true,
+            webAccountIndex: '1',
         });
     });
 

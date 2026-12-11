@@ -54,6 +54,7 @@ export function buildConnectionSettingsForSave(connection, previousConnectionDat
         provider: connection.provider,
         webThinkingLevel: normalizeWebThinkingLevel(previousConnectionData.webThinkingLevel),
         webTemporaryChat: connection.webTemporaryChat === true,
+        webAccountIndex: connection.webAccountIndex || previousConnectionData.webAccountIndex || '0',
         officialBaseUrl: connection.officialBaseUrl,
         apiKey: connection.apiKey,
         officialModel: connection.officialModel,
