@@ -15,7 +15,7 @@ export function parseWebBatchExecuteResponse(responseText, requestedRpcIds = [])
 
     for (const rawLine of String(responseText || '').split('\n')) {
         const line = rawLine.trim();
-        if (!line.startsWith('[')) continue;
+        if (!line.startsWith('[[')) continue;
 
         let rows;
         try {

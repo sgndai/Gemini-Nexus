@@ -1,5 +1,4 @@
 import { getConnectionSettings } from '../../managers/session/settings_store.js';
-import { listWebCapabilities } from '../../../services/providers/web_capabilities.js';
 
 function isTrustedExtensionPage(sender) {
     return (
@@ -10,9 +9,8 @@ function isTrustedExtensionPage(sender) {
 }
 
 export class WebCapabilitiesHandler {
-    constructor(authManager) {
-        this.authManager = authManager;
-        this.refreshPromise = null;
+    constructor(webCapabilityManager) {
+        this.webCapabilityManager = webCapabilityManager;
     }
 
     handle(request, sender, sendResponse) {
@@ -25,15 +23,7 @@ export class WebCapabilitiesHandler {
             return false;
         }
 
-        if (!this.refreshPromise) {
-            const task = this.refresh();
-            this.refreshPromise = task;
-            task.finally(() => {
-                if (this.refreshPromise === task) this.refreshPromise = null;
-            }).catch(() => {});
-        }
-
-        this.refreshPromise
+        this.refresh()
             .then((result) => {
                 sendResponse({ action: 'WEB_CAPABILITIES_REFRESH_RESULT', ok: true, ...result });
             })
@@ -50,57 +40,21 @@ export class WebCapabilitiesHandler {
     async refresh() {
         const settings = await getConnectionSettings({ provider: 'web' });
         const accountIndex = String(settings.webAccountIndex || '0');
-        await this.authManager.ensureInitialized();
-
-        let capabilities;
-        try {
-            const context = await this.authManager.getOrFetchContext(accountIndex);
-            capabilities = await listWebCapabilities(context);
-        } catch (error) {
-            const message = String(error?.message || error);
-            if (message.includes('WEB_RPC_HTTP_400')) {
-                await this.authManager.clearContext(accountIndex);
-                const refreshedContext = await this.authManager.getOrFetchContext(accountIndex);
-                capabilities = await listWebCapabilities(refreshedContext);
-            } else {
-                if (message.includes('NEEDS_LOGIN')) {
-                    await this.authManager.clearContext(accountIndex);
-                }
-                throw error;
-            }
-        }
-
-        const existing = await chrome.storage.local.get([
-            'geminiWebModelCatalogByAccount',
-            'geminiWebSkillsByAccount',
-            'geminiWebCapabilitiesUpdatedAtByAccount',
-        ]);
-        const modelCatalogByAccount = {
-            ...(existing.geminiWebModelCatalogByAccount || {}),
-            [accountIndex]: capabilities.models,
-        };
-        const skillsByAccount = { ...(existing.geminiWebSkillsByAccount || {}) };
-        if (Array.isArray(capabilities.skills)) {
-            skillsByAccount[accountIndex] = capabilities.skills;
-        }
-        const updatedAtByAccount = {
-            ...(existing.geminiWebCapabilitiesUpdatedAtByAccount || {}),
-            [accountIndex]: Date.now(),
-        };
-
-        await chrome.storage.local.set({
-            geminiWebModelCatalogByAccount: modelCatalogByAccount,
-            geminiWebSkillsByAccount: skillsByAccount,
-            geminiWebCapabilitiesUpdatedAtByAccount: updatedAtByAccount,
-        });
-
+        const snapshot = await this.webCapabilityManager.refresh(accountIndex);
         return {
             accountIndex,
-            modelCount: capabilities.models.filter((model) => model.supported).length,
-            skillCount: Array.isArray(skillsByAccount[accountIndex])
-                ? skillsByAccount[accountIndex].length
-                : 0,
-            skillsWarning: capabilities.skillsError || null,
+            models: snapshot.webModels,
+            skills: snapshot.webSkills,
+            modelsState: snapshot.webModelsState,
+            skillsState: snapshot.webSkillsState,
+            modelsUpdatedAt: snapshot.webModelsUpdatedAt,
+            skillsUpdatedAt: snapshot.webSkillsUpdatedAt,
+            modelCount: snapshot.webModels.length,
+            verifiedModelCount: snapshot.webModels.filter(
+                (model) => model.routeState === 'verified'
+            ).length,
+            skillCount: snapshot.webSkills.length,
+            skillsWarning: snapshot.skillsWarning || null,
         };
     }
 }

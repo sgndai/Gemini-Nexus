@@ -4,6 +4,7 @@ import { QuickAskHandler } from './quick_ask_handler.js';
 import { ContextHandler } from './context_handler.js';
 import { TtsHandler } from './tts_handler.js';
 import { WebCapabilitiesHandler } from './web_capabilities_handler.js';
+import { WebCapabilityManager } from '../../managers/web_capability_manager.js';
 import { isDesktopAskLocation } from '../../../shared/config/desktop_ask.js';
 
 function getDesktopAskTabId(sender) {
@@ -32,7 +33,8 @@ export class SessionMessageHandler {
         this.quickAskHandler = new QuickAskHandler(sessionManager, imageHandler);
         this.contextHandler = new ContextHandler(sessionManager);
         this.ttsHandler = new TtsHandler(sessionManager);
-        this.webCapabilitiesHandler = new WebCapabilitiesHandler(sessionManager.auth);
+        this.webCapabilityManager = new WebCapabilityManager(sessionManager.auth);
+        this.webCapabilitiesHandler = new WebCapabilitiesHandler(this.webCapabilityManager);
     }
 
     handle(request, sender, sendResponse) {
