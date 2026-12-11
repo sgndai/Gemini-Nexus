@@ -82,67 +82,54 @@
             .filter(
                 (model) =>
                     model &&
-                    model.supported === true &&
-                    /^[0-9a-f]{16}$/i.test(String(model.value || '')) &&
-                    [1, 3, 6, 8].includes(model.mode)
+                    model.available === true &&
+                    model.routeState !== 'verified' &&
+                    /^[0-9a-f]{16}$/i.test(String(model.value || ''))
             )
             .map((model) => ({
                 value: String(model.value),
-                label: String(model.label || model.value),
+                label: `${String(model.label || model.value)} (route unverified)`,
+                disabled: true,
+                title: 'This account model has been discovered, but its request route has not been verified.',
                 ...(model.description ? { description: String(model.description) } : {}),
             }));
     }
 
-    function registerDynamicWebModels(models) {
-        DYNAMIC_WEB_MODEL_CONFIGS.clear();
-        if (!Array.isArray(models)) return [];
-        for (const model of models) {
-            if (
-                !model ||
-                model.supported !== true ||
-                !/^[0-9a-f]{16}$/i.test(String(model.value || '')) ||
-                ![1, 3, 6, 8].includes(model.mode)
-            ) {
-                continue;
-            }
-            const hash = String(model.value);
-            DYNAMIC_WEB_MODEL_CONFIGS.set(
-                hash,
-                Object.freeze({
-                    hash,
-                    mode: model.mode,
-                    ...(model.legacyMode ? { legacyMode: model.legacyMode } : {}),
-                    ...(Array.isArray(model.capabilities)
-                        ? { capabilities: Object.freeze([...model.capabilities]) }
-                        : {}),
-                    fastThinkingLevel: model.fastThinkingLevel === 'minimal' ? 'minimal' : 'low',
-                })
-            );
-        }
-        return normalizeDynamicModelOptions(models);
+    function createWebModelOptions(dynamicModels = []) {
+        const options = WEB_MODEL_OPTIONS.map((option) => ({ ...option }));
+        const knownValues = new Set(options.map((option) => option.value));
+        const dynamicOptions = normalizeDynamicModelOptions(dynamicModels).filter(
+            (option) => !knownValues.has(option.value)
+        );
+        return [...options, ...dynamicOptions];
     }
 
-    function createWebModelOptions(dynamicModels = []) {
-        const dynamicOptions = normalizeDynamicModelOptions(dynamicModels);
-        return dynamicOptions.length > 0
-            ? dynamicOptions
-            : WEB_MODEL_OPTIONS.map((option) => ({ ...option }));
+    function escapeOptionText(value) {
+        return String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     function createWebModelOptionMarkup(dynamicModels = []) {
         return createWebModelOptions(dynamicModels)
-            .map((option) => `<option value="${option.value}">${option.label}</option>`)
+            .map(
+                (option) =>
+                    `<option value="${escapeOptionText(option.value)}"${option.disabled ? ' disabled' : ''}>${escapeOptionText(option.label)}</option>`
+            )
             .join('');
     }
 
     function getWebModelHeaderConfig(model) {
         const normalized = normalizeWebModel(model);
-        const config = WEB_MODEL_HEADER_CONFIGS[normalized] || DYNAMIC_WEB_MODEL_CONFIGS.get(normalized);
+        const config = WEB_MODEL_HEADER_CONFIGS[normalized];
         return config ? { ...config } : null;
     }
 
     function getSupportedWebModelValues() {
-        return [...new Set([...Object.keys(WEB_MODEL_HEADER_CONFIGS), ...DYNAMIC_WEB_MODEL_CONFIGS.keys()])];
+        return Object.keys(WEB_MODEL_HEADER_CONFIGS);
     }
 
     globalThis.GeminiNexusWebModelCatalog = Object.freeze({

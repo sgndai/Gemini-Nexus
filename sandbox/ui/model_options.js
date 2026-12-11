@@ -10,7 +10,6 @@ import {
 } from '../../shared/settings/dedicated_providers.js';
 import {
     createWebModelOptions,
-    getWebModelHeaderConfig,
     normalizeWebModel,
 } from '../../shared/models/web_models.js';
 import { t } from '../core/i18n.js';
@@ -65,18 +64,7 @@ export function getPreferredModel(settings, currentValue) {
         return providerSettings?.selectedModel || settings.selectedModel || currentValue;
     }
     if (provider === DEFAULT_PROVIDER) {
-        const selected = normalizeWebModel(settings.selectedModel || currentValue);
-        const dynamicModels = Array.isArray(settings.webModels) ? settings.webModels : [];
-        if (dynamicModels.some((model) => model?.supported === true && model.value === selected)) {
-            return selected;
-        }
-        const selectedConfig = getWebModelHeaderConfig(selected);
-        const replacement = dynamicModels.find(
-            (model) => model?.supported === true && model.mode === selectedConfig?.mode
-        );
-        if (replacement) return replacement.value;
-        const firstAvailable = dynamicModels.find((model) => model?.supported === true);
-        return firstAvailable?.value || selected;
+        return normalizeWebModel(settings.selectedModel || currentValue);
     }
     return settings.selectedModel || currentValue;
 }

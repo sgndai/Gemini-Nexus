@@ -108,17 +108,26 @@ export class UIController {
             const optionElement = document.createElement('option');
             optionElement.value = option.value;
             optionElement.textContent = option.label;
+            optionElement.disabled = option.disabled === true;
+            if (option.title) optionElement.title = option.title;
             this.modelSelect.appendChild(optionElement);
         });
 
-        // Restore selection if valid, else default
-        const match = options.find((option) => option.value === preferred);
+        // Preserve a saved but currently unavailable model as a disabled option.
+        let match = options.find((option) => option.value === preferred);
+        if (!match && preferred) {
+            const unavailableOption = document.createElement('option');
+            unavailableOption.value = preferred;
+            unavailableOption.textContent = `${preferred} (unavailable; route verification required)`;
+            unavailableOption.disabled = true;
+            this.modelSelect.appendChild(unavailableOption);
+            match = unavailableOption;
+        }
         if (match) {
             this.modelSelect.value = preferred;
         } else {
-            if (options.length > 0) {
-                this.modelSelect.value = options[0].value;
-            }
+            const firstEnabled = options.find((option) => option.disabled !== true);
+            if (firstEnabled) this.modelSelect.value = firstEnabled.value;
             this.modelSelect.dispatchEvent(new Event('change'));
         }
 

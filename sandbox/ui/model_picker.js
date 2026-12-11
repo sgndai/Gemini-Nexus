@@ -39,6 +39,9 @@ function buildOptionRow(controller, option, index) {
     const isActive = index === activeIndex;
     const row = document.createElement('button');
     row.type = 'button';
+    row.disabled = option.disabled === true;
+    if (row.disabled) row.classList.add('is-disabled');
+    row.setAttribute('aria-disabled', row.disabled ? 'true' : 'false');
     row.id = `model-picker-option-${index}`;
     row.className = [
         'model-picker-option',
@@ -142,14 +145,20 @@ function createModelPickerController(select, elements) {
 
             const startingIndex =
                 this.activeIndex >= 0 ? this.activeIndex : getSelectedIndex(select);
-            this.activeIndex =
-                (startingIndex + step + select.options.length) % select.options.length;
+            let nextIndex = startingIndex;
+            for (let attempt = 0; attempt < select.options.length; attempt += 1) {
+                nextIndex = (nextIndex + step + select.options.length) % select.options.length;
+                if (!select.options[nextIndex].disabled) {
+                    this.activeIndex = nextIndex;
+                    break;
+                }
+            }
             this.renderOptions();
             this.updateAria();
         },
 
         selectIndex(index) {
-            if (index < 0 || index >= select.options.length) return;
+            if (index < 0 || index >= select.options.length || select.options[index].disabled) return;
 
             select.selectedIndex = index;
             select.dispatchEvent(new Event('change', { bubbles: true }));
