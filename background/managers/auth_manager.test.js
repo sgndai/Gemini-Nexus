@@ -159,6 +159,26 @@ describe('AuthManager', () => {
         expect(manager.contextsByAccount.size).toBe(0);
     });
 
+    it('keeps the configured default account stable during concurrent account requests', async () => {
+        fetchRequestParams
+            .mockResolvedValueOnce({
+                atValue: 'at-0', blValue: 'bl-0', fSid: 'sid-0', locale: 'en-US',
+                authUserIndex: '0', uploadPushId: 'push-0', uploadClientPctx: 'pctx-0',
+            })
+            .mockResolvedValueOnce({
+                atValue: 'at-1', blValue: 'bl-1', fSid: 'sid-1', locale: 'en-US',
+                authUserIndex: '1', uploadPushId: 'push-1', uploadClientPctx: 'pctx-1',
+            });
+        const manager = new AuthManager();
+        manager.accountIndices = ['0', '1'];
+        manager.selectedAccountIndex = '1';
+
+        await Promise.all([manager.getOrFetchContext('0'), manager.getOrFetchContext('1')]);
+
+        expect(manager.getCurrentIndex()).toBe('1');
+        expect(manager.currentContext.authUser).toBe('1');
+    });
+
     it('does not rotate accounts when resetting the current auth context', async () => {
         const manager = new AuthManager();
         manager.accountIndices = ['0', '1'];
